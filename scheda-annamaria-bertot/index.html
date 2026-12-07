@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheda Annamaria Bertot</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: una colonna da telefono; ogni esercizio è una card con immagine 3:2, dati, nota e video. */
+:root{
+  --bg:#eef2f3; --surface:#ffffff; --ink:#16233b; --muted:#5b6b7d;
+  --accent:#1f7a8a; --accent-ink:#ffffff; --line:#d3dde2; --slot:#e3ecef;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"Barlow",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1722; --surface:#182434; --ink:#e8eef3; --muted:#9db0c0;
+    --accent:#4fb6c6; --accent-ink:#0b1a22; --line:#2a3a4e; --slot:#1f2e41;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1722; --surface:#182434; --ink:#e8eef3; --muted:#9db0c0;
+  --accent:#4fb6c6; --accent-ink:#0b1a22; --line:#2a3a4e; --slot:#1f2e41;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px 48px}
+header{padding:20px 0 12px}
+h1{font-family:var(--display);font-weight:700;font-size:34px;line-height:1.05;margin:0;text-transform:uppercase;letter-spacing:.01em;text-wrap:balance}
+.lead{margin:6px 0 0;color:var(--muted);font-size:15px}
+.tabs{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;display:flex;gap:8px}
+.tabs:empty{display:none}
+.tab{flex:1;font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:.03em;text-transform:uppercase;
+  padding:10px 8px;border:2px solid var(--accent);border-radius:10px;background:transparent;color:var(--accent);cursor:pointer}
+.tab[aria-selected="true"]{background:var(--accent);color:var(--accent-ink)}
+.tab:focus-visible,.video:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.panel{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+.panel[hidden]{display:none}
+h2{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:.06em;text-transform:uppercase;
+  margin:14px 0 0;padding-bottom:6px;border-bottom:2px solid var(--ink);display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+h2 small{font-family:var(--body);font-weight:500;font-size:13px;letter-spacing:0;text-transform:none;color:var(--muted)}
+.how{margin:0;color:var(--muted);font-size:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.slot{aspect-ratio:3/2;background:var(--slot);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  color:var(--muted);font-size:13px;border-bottom:1px dashed var(--line)}
+.slot b{font-family:var(--display);font-size:30px;font-weight:700;color:var(--muted);opacity:.6}
+.slot img{width:100%;height:100%;object-fit:contain;background:#fff}
+.body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px}
+h3{font-family:var(--display);font-weight:700;font-size:24px;line-height:1.1;margin:0;text-wrap:balance}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0}
+.stats div{background:var(--bg);border-radius:8px;padding:6px 4px;text-align:center}
+.stats dt{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.stats dd{margin:0;font-family:var(--display);font-weight:700;font-size:21px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.note{margin:0;font-size:15px}
+.video{align-self:flex-start;display:inline-block;padding:8px 14px;border-radius:8px;background:var(--accent);color:var(--accent-ink);
+  font-weight:600;font-size:15px;text-decoration:none}
+footer{margin-top:24px;color:var(--muted);font-size:13px}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Scheda Annamaria Bertot</h1>
+    <p class="lead">Scorri gli esercizi nell'ordine in cui sono scritti.</p>
+  </header>
+  <div class="tabs" role="tablist" aria-label="Giorno di allenamento" id="tabs"></div>
+  <main id="panels"></main>
+  <footer>Kg: il carico lo scrive il trainer dopo la prova in palestra. Il pulsante video apre una ricerca su YouTube con il nome dell'esercizio.</footer>
+</div>
+<script>
+var DAYS=[{"name":"DAY 1","sections":[
+ {"name":"ATTIVAZIONE","items":[
+  {"it":"Retroversione del bacino (supino)","en":"Posterior pelvic tilt","sets":"2","reps":"10","rest":"","note":"","url":"https://www.youtube.com/results?search_query=supine+posterior+pelvic+tilt","img":1},
+  {"it":"Retroversione del bacino con gambe sollevate a 90°","en":"Posterior pelvic tilt 90/90","sets":"2","reps":"10","rest":"","note":"","url":"https://www.youtube.com/results?search_query=posterior+pelvic+tilt+90+90","img":2},
+  {"it":"Open book","en":"Open book","sets":"2","reps":"10","rest":"","note":"","url":"https://www.youtube.com/results?search_query=open+book+thoracic+rotation","img":3}]},
+ {"name":"CORE","items":[
+  {"it":"Bear plank","en":"Bear plank","sets":"2","reps":"1'","rest":"30\"","note":"","url":"https://www.youtube.com/results?search_query=bear+plank+hold","img":4},
+  {"it":"Knee side plank","en":"Kneeling side plank","sets":"2","reps":"45\"","rest":"","note":"","url":"https://www.youtube.com/results?search_query=kneeling+side+plank","img":5},
+  {"it":"Sedia al muro con extrarotazione spalle con elastico","en":"Wall sit with band external rotation","sets":"3","reps":"1'","rest":"","note":"","url":"https://www.youtube.com/results?search_query=wall+sit+band+external+rotation","img":6},
+  {"it":"Pallof press","en":"Pallof press","sets":"2","reps":"10+10\"","rest":"","note":"Con elastico. Dopo le 10 ripetizioni tieni 10\" a braccia tese.","url":"https://www.youtube.com/results?search_query=pallof+press+band","img":7}]},
+ {"name":"STRETCH","items":[
+  {"it":"Stretching femorali","en":"Hamstring stretch","sets":"2","reps":"20\"/lato","rest":"","note":"","url":"https://www.youtube.com/results?search_query=hamstring+stretch","img":8}]}]}];
+var HAVE=["01","02","03","04","06","07","08"];
+var HOW={"TRITTICO":"Finisci tutte le serie di un esercizio, poi passa al successivo.","COPPIA":"Alterna i due esercizi: una serie del primo, una del secondo.","FINISHER":"Ultimo sforzo: carico moderato, tecnica pulita."};
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function pad(n){return (n<10?"0":"")+n}
+function title(s){return s.charAt(0)+s.slice(1).toLowerCase()}
+function val(v){return v?esc(v):"&nbsp;"}
+var tabs=document.getElementById("tabs"),panels=document.getElementById("panels");
+DAYS.forEach(function(d,di){
+  var id="day-"+(di+1);
+  if(DAYS.length>1) tabs.insertAdjacentHTML("beforeend",'<button class="tab" role="tab" id="tab-'+id+'" aria-controls="'+id+'" data-id="'+id+'">'+esc(d.name)+'</button>');
+  var h='<section class="panel" role="tabpanel" id="'+id+'">';
+  d.sections.forEach(function(s){
+    var n=s.items.length, key=s.name.split(" ")[0];
+    h+='<h2>'+esc(title(s.name))+' <small>'+n+(n===1?' esercizio':' esercizi')+'</small></h2>';
+    if(HOW[key]) h+='<p class="how">'+HOW[key]+'</p>';
+    s.items.forEach(function(x){
+      h+='<article class="card"><div class="slot">'+(HAVE.indexOf(pad(x.img))>=0?'<img src="img/'+pad(x.img)+'.webp" alt="'+esc(x.it)+': posizione iniziale e finale" loading="lazy" width="900" height="600">':'<b>'+pad(x.img)+'</b><span>Immagine in arrivo</span>')+'</div><div class="body">'
+        +'<h3>'+esc(x.it)+'</h3>'
+        +'<dl class="stats"><div><dt>Serie</dt><dd>'+val(x.sets)+'</dd></div><div><dt>Ripetizioni</dt><dd>'+val(x.reps)+'</dd></div><div><dt>Pausa</dt><dd>'+val(x.rest)+'</dd></div><div><dt>Kg</dt><dd>&nbsp;</dd></div></dl>'
+        +(x.note?'<p class="note">'+esc(x.note)+'</p>':'')
+        +'<a class="video" href="'+esc(x.url)+'" target="_blank" rel="noopener">Guarda il video</a>'
+        +'</div></article>';
+    });
+  });
+  panels.insertAdjacentHTML("beforeend",h+'</section>');
+});
+function show(id){
+  if(!document.getElementById(id)) id="day-1";
+  DAYS.forEach(function(d,di){
+    var k="day-"+(di+1),on=k===id;
+    document.getElementById(k).hidden=!on;
+    var t=document.getElementById("tab-"+k); if(t) t.setAttribute("aria-selected",on?"true":"false");
+  });
+}
+tabs.addEventListener("click",function(e){
+  var b=e.target.closest(".tab"); if(!b) return;
+  show(b.dataset.id); try{history.replaceState(null,"","#"+b.dataset.id)}catch(err){location.hash=b.dataset.id}
+  window.scrollTo(0,0);
+});
+window.addEventListener("hashchange",function(){show(location.hash.slice(1))});
+show(location.hash.slice(1)||"day-1");
+</script>
+</body>
+</html>
