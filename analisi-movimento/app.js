@@ -6,8 +6,8 @@ const fin = v => typeof v === 'number' && isFinite(v);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const fmtDate = s => { if (!s) return ''; const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
-const SHORT = { ok: 'OK', warn: 'Osserva', bad: 'Fuori' };
-const ST_TXT = { ok: 'Nella norma', warn: 'Da osservare', bad: 'Fuori riferimento', info: '' };
+const SHORT = { ok: 'OK', warn: 'Osserva', bad: 'Fuori', edge: 'Al limite' };
+const ST_TXT = { ok: 'Nella norma', warn: 'Da osservare', bad: 'Fuori riferimento', edge: 'Al limite', info: '' };
 const VIEW_TXT = { lat: 'Ripresa laterale', fro: 'Ripresa frontale' };
 const SIDE_TXT = { r: 'destro', l: 'sinistro', '': 'nessuno' };
 
@@ -24,13 +24,20 @@ const Store = {
       this.db = await this.open();
       S.clients = await this.all('clients'); S.sessions = await this.all('sessions');
       const st = (await this.all('settings')).find(x => x.id === 'settings');
-      if (st) { if (st.refs) Object.assign(S.refs, st.refs); S.lastBackup = st.lastBackup || null; }
+      if (st) {
+        if (st.refs) {
+          // soglie aggiornate (bacino e tronco laterale): sostituisce i vecchi valori iniziali se non li avevi cambiati
+          if (!st.refsV) { const old = { sqf_pelvis: [3, 6], sqf_trunk: [3, 6], luf_pelvis: [4, 7], luf_pelvis_asym: [3, 5] }; for (const k in old) { const r = st.refs[k]; if (r && r.ok === old[k][0] && r.warn === old[k][1]) delete st.refs[k]; } }
+          for (const k in st.refs) if (S.refs[k]) Object.assign(S.refs[k], st.refs[k]);
+        }
+        S.lastBackup = st.lastBackup || null;
+      }
     } catch (e) { console.warn('IndexedDB non disponibile', e); this.db = null; }
     try { if (navigator.storage && navigator.storage.persist) S.persisted = await navigator.storage.persist(); } catch (e) { }
   },
   put(kind, obj) { if (!this.db) return Promise.reject(new Error('archivio non disponibile')); return this.tx(kind === 's' ? 'sessions' : 'clients', st => st.put(obj)); },
   del(kind, id) { if (!this.db) return Promise.reject(new Error('archivio non disponibile')); return this.tx(kind === 's' ? 'sessions' : 'clients', st => st.delete(id)); },
-  saveSettings() { if (!this.db) return Promise.resolve(); return this.tx('settings', st => st.put({ id: 'settings', refs: S.refs, lastBackup: S.lastBackup || null })); }
+  saveSettings() { if (!this.db) return Promise.resolve(); return this.tx('settings', st => st.put({ id: 'settings', refs: S.refs, refsV: 2, lastBackup: S.lastBackup || null })); }
 };
 function toast(msg) { const t = document.createElement('div'); t.className = 'banner'; t.textContent = msg; t.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:9;max-width:600px;margin:auto'; document.body.appendChild(t); setTimeout(() => t.remove(), 4000); }
 async function safe(fn, msg) { try { await fn(); } catch (e) { console.error(e); toast(msg || 'Salvataggio non riuscito, riprova.'); } }
@@ -194,10 +201,11 @@ function vTest() {
 }
 function resultsHtml(sess, fresh) {
   const ctx = ctxFor(sess);
-  const flags = [];
+  const flags = [], edges = [];
   for (const [k, v] of Object.entries(sess.views)) for (const m of v.metrics) {
     const e = MA.evaluate(m, S.refs, ctx);
     if (e.st === 'warn' || e.st === 'bad') flags.push({ m, e, k });
+    else if (e.st === 'edge') edges.push({ m, e, k });
   }
   flags.sort((a, b) => (b.e.st === 'bad') - (a.e.st === 'bad') || (b.m.asym ? 1 : 0) - (a.m.asym ? 1 : 0));
   const inv = ctx.side;
@@ -210,7 +218,8 @@ function resultsHtml(sess, fresh) {
       <div>${(v.notes || []).map(n => `<p class="mute" style="margin:0 0 6px">${esc(n)}</p>`).join('')}
       ${rows ? `<table><thead><tr><th>Parametro</th><th>Valore</th><th>Stato</th></tr></thead><tbody>${rows}</tbody></table>` : ''}</div></div></div>`;
   }).join('');
-  return `<div class="card sum"><h2 style="font-size:20px">Da osservare</h2>${sum}<p class="mute" style="margin:10px 0 0">Riferimenti di massima per un adulto sano, non norme cliniche: la stima da video 2D ha un errore di circa 5–10°. Il dato più affidabile è il confronto della stessa persona nel tempo, ripresa sempre allo stesso modo.</p></div>${views}`;
+  const edgeTxt = edges.length ? `<p class="mute" style="margin:10px 0 0"><b style="font-weight:500">Al limite</b>, cioè vicino alla soglia ma entro l'errore di misura (da ricontrollare nel tempo, non da interpretare): ${edges.map(f => esc(f.m.label) + ' ' + val(f.m) + ' (rif. ' + esc(f.e.txt) + ')').join('; ')}.</p>` : '';
+  return `<div class="card sum"><h2 style="font-size:20px">Da osservare</h2>${sum}${edgeTxt}<p class="mute" style="margin:10px 0 0">Riferimenti di massima per un adulto sano, non norme cliniche: la stima da video 2D ha un errore di circa 5–10°. Il dato più affidabile è il confronto della stessa persona nel tempo, ripresa sempre allo stesso modo.</p></div>${views}`;
 }
 function mountPlayers() {
   const d = S.draft; if (!d || !d.raw) return;
@@ -286,6 +295,7 @@ function vGuide() {
   <li>Telefono su treppiede, in verticale, all'altezza dell'anca, a 3–4 metri.</li>
   <li>Laterale: camera perpendicolare al soggetto. Frontale: camera di fronte, al centro.</li>
   <li>Segna a terra il punto del soggetto e quello del treppiede, e usa sempre gli stessi.</li>
+  <li>Telefono dritto: attiva la griglia o la livella della fotocamera e allinea una linea verticale (stipite di una porta). Nella ripresa frontale l'app corregge una piccola inclinazione usando la linea delle caviglie; in quella laterale no.</li>
   <li>Abbigliamento aderente, piedi visibili, sfondo sgombro, buona luce, una sola persona in campo.</li>
   <li>Video brevi: 10–30 secondi (massimo 60 analizzati).</li></ul></div>
   <div class="card"><h3 style="font-size:18px;margin-bottom:8px">Cosa misura bene e cosa no</h3><ul style="padding-left:18px;margin:0">
@@ -370,7 +380,9 @@ function liveInfo(test, k, lm) {
   const r = S.refs, out = { big: [], cues: [] };
   const nearSide = (lm[23].v + lm[25].v + lm[27].v) >= (lm[24].v + lm[26].v + lm[28].v) ? 'l' : 'r';
   const kf = s => { const P = MA.SIDE[s]; return 180 - MA.ang3(lm[P.h], lm[P.k], lm[P.a]); };
-  const tilt = Math.atan2(Math.abs(lm[23].y - lm[24].y), Math.abs(lm[23].x - lm[24].x) || 1) * 180 / Math.PI;
+  const ar = test === 'squat' && lm[27].v > 0.5 && lm[28].v > 0.5 ? MA.lineAng(lm[27], lm[28]) : 0, roll = Math.abs(ar) <= 6 ? ar : 0;
+  const pd = MA.lineAng(lm[23], lm[24]) - roll, tilt = Math.abs(pd);
+  const imgRight = lm[23].x > lm[24].x ? 'sinistra' : 'destra', lowTxt = pd > 0 ? imgRight : (imgRight === 'sinistra' ? 'destra' : 'sinistra');
   if (k === 'lat' && (test === 'squat' || test === 'sts')) {
     const P = MA.SIDE[nearSide], knee = kf(nearSide), trunk = MA.vert(lm[P.h], lm[P.s]);
     out.big.push(['Ginocchio', knee], ['Tronco', trunk]);
@@ -382,7 +394,7 @@ function liveInfo(test, k, lm) {
     const bent = Math.max(kf('l'), kf('r')) > 25;
     if (bent && vr > lim) out.cues.push(['warn', 'Ginocchio destro verso l\'interno']);
     if (bent && vl > lim) out.cues.push(['warn', 'Ginocchio sinistro verso l\'interno']);
-    if (bent && tilt > (test === 'squat' ? r.sqf_pelvis.warn : r.luf_pelvis.warn)) out.cues.push(['warn', 'Bacino inclinato: ' + (lm[23].y > lm[24].y ? 'più basso a sinistra' : 'più basso a destra')]);
+    if (bent && tilt > (test === 'squat' ? r.sqf_pelvis.warn : r.luf_pelvis.warn)) out.cues.push(['warn', 'Bacino inclinato: più basso a ' + lowTxt]);
   } else if (k === 'lat' && test === 'lunge') {
     out.big.push(['Ginocchio dx', kf('r')], ['Ginocchio sx', kf('l')]);
     const tr = MA.vert({ x: (lm[23].x + lm[24].x) / 2, y: (lm[23].y + lm[24].y) / 2 }, { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2 });

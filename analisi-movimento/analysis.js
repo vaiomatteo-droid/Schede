@@ -132,10 +132,23 @@
     const off = (k.x - lineX) * medialDir;
     return (180 - ang3(h, k, a)) * (off >= 0 ? 1 : -1); // + = valgo (ginocchio verso l'interno)
   }
-  const pelvisTilt = m => deg(Math.atan2(Math.abs(m[23].y - m[24].y), Math.abs(m[23].x - m[24].x)));
-  const lowHip = m => m[23].y > m[24].y ? 'l' : 'r';
-  function trunkLat(m) { const hm = mid(m[23], m[24]), sm = mid(m[11], m[12]); return vert(hm, sm); }
-  function trunkLatSide(m) { const hm = mid(m[23], m[24]), sm = mid(m[11], m[12]); return towardSide(sm.x - hm.x, m); }
+  // Inclinazione del telefono: stimata dalla linea delle caviglie nei momenti in piedi (piedi allineati sul pavimento).
+  // Bacino e tronco vengono misurati rispetto a quella linea, non rispetto ai bordi dell'immagine.
+  const lineAng = (p, q) => { const a = p.x <= q.x ? p : q, b = p.x <= q.x ? q : p; return deg(Math.atan2(b.y - a.y, b.x - a.x)); };
+  function cameraRoll(frames, idx) {
+    const vals = idx.map(i => frames[i] && frames[i].lm).filter(m => m && m[27].v > 0.5 && m[28].v > 0.5 && Math.abs(m[27].x - m[28].x) > 5).map(m => lineAng(m[27], m[28]));
+    const r = pct(vals, 0.5), ok = fin(r) && Math.abs(r) <= 6;
+    return { roll: ok ? r : 0, raw: r, ok };
+  }
+  function standingIdx(sig) { const s = clean(sig), p10 = pct(s, 0.1), p95 = pct(s, 0.95), lim = p10 + 0.15 * (p95 - p10); const o = []; s.forEach((v, i) => { if (v <= lim) o.push(i); }); return o; }
+  const pelvisC = (m, roll) => lineAng(m[23], m[24]) - roll; // + = estremo destro nell'immagine più basso
+  const lowHipC = (m, roll) => { const d = pelvisC(m, roll), imgRight = m[23].x > m[24].x ? 'l' : 'r'; return d > 0 ? imgRight : (imgRight === 'l' ? 'r' : 'l'); };
+  const trunkLatC = (m, roll) => { const hm = mid(m[23], m[24]), sm = mid(m[11], m[12]); return deg(Math.atan2(sm.x - hm.x, hm.y - sm.y)) - roll; };
+  function rollNote(cam) {
+    if (cam.ok && Math.abs(cam.roll) >= 1.5) return `Telefono inclinato di circa ${Math.abs(cam.roll).toFixed(1)}°: bacino e tronco sono corretti usando la linea delle caviglie.`;
+    if (!cam.ok && fin(cam.raw)) return `Linea delle caviglie inclinata di ${Math.abs(cam.raw).toFixed(0)}°: troppo per essere il telefono storto, correzione non applicata. Bacino e tronco vanno presi con cautela.`;
+    return '';
+  }
 
   /* -------- SQUAT FRONTALE -------- */
   function squatFrontal(frames) {
@@ -146,6 +159,8 @@
     const reps = findReps(sig, t, 0.08, 0.3);
     if (!reps.length) return { view: 'fro', reps: [], metrics: [], notes: ['Nessuna ripetizione riconosciuta nella ripresa frontale.'], key: null };
     const vl = clean(series(frames, m => valgus(m, 'l'))), vr = clean(series(frames, m => valgus(m, 'r')));
+    const cam = cameraRoll(frames, standingIdx(sig)), roll = cam.roll;
+    const pelS = clean(series(frames, m => Math.abs(pelvisC(m, roll)))), tlS = clean(series(frames, m => Math.abs(trunkLatC(m, roll))));
     const per = reps.map(r => {
       const p = r.peak, m = frames[p].lm || frames.find(f => f.lm).lm;
       const hm = mid(m[23], m[24]), am = mid(m[27], m[28]), stance = Math.max(1, Math.abs(m[27].x - m[28].x));
@@ -153,7 +168,7 @@
       return {
         vl: maxIn(vl, r.start, r.end).v, vr: maxIn(vr, r.start, r.end).v,
         shift: Math.abs(dx) / stance * 100, shiftSide: towardSide(dx, m),
-        pelvis: pelvisTilt(m), low: lowHip(m), tl: trunkLat(m), tlSide: trunkLatSide(m),
+        pelvis: pelS[p], low: lowHipC(m, roll), tl: tlS[p], tlSide: towardSide(trunkLatC(m, roll), m),
         kar: Math.abs(m[25].x - m[26].x) / stance
       };
     });
@@ -165,11 +180,12 @@
       M('sqf_vl', 'Valgo ginocchio sinistro (max)', '°', g('vl'), { dir: 'down', mdc: 5, side: 'l' }),
       M('sqf_vasym', 'Differenza di valgo dx/sx', '°', per.map(x => Math.abs(x.vl - x.vr)), { dir: 'down', mdc: 5, asym: true }),
       M('sqf_shift', 'Spostamento laterale del bacino', '% base', g('shift'), { dir: 'down', mdc: 5, asym: true, sideTxt: 'verso ' + dirName(maj('shiftSide')) }),
-      M('sqf_pelvis', 'Inclinazione del bacino al fondo', '°', g('pelvis'), { dir: 'down', mdc: 2, sideTxt: 'più basso a ' + sideShort(maj('low')) }),
-      M('sqf_trunk', 'Inclinazione laterale del tronco', '°', g('tl'), { dir: 'down', mdc: 2, sideTxt: 'verso ' + dirName(maj('tlSide')) }),
+      M('sqf_pelvis', 'Inclinazione del bacino al fondo', '°', g('pelvis'), { dir: 'down', mdc: 3, sideTxt: 'più basso a ' + sideShort(maj('low')) }),
+      M('sqf_trunk', 'Inclinazione laterale del tronco', '°', g('tl'), { dir: 'down', mdc: 3, sideTxt: 'verso ' + dirName(maj('tlSide')) }),
       M('sqf_kar', 'Distanza ginocchia / distanza caviglie', '', g('kar'), { dir: 'up', mdc: 0.05, dec: 2 })
     ];
     const notes = [`Ripetizioni riconosciute: ${reps.length}. Valgo medio: dx ${Math.round(vR)}°, sx ${Math.round(vL)}° (valori negativi = ginocchio verso l'esterno).`];
+    const rn = rollNote(cam); if (rn) notes.push(rn);
     const deep = reps.reduce((a, r) => sig[r.peak] > sig[a.peak] ? r : a, reps[0]);
     return { view: 'fro', reps, metrics, notes, key: deep.peak };
   }
@@ -226,19 +242,22 @@
   }
   function bySide(per, key) { const o = { l: [], r: [] }; per.forEach(x => { if (fin(x[key])) o[x.front].push(x[key]); }); return o; }
   function lungeFrontal(frames) {
-    const { reps } = lungeCommon(frames);
+    const { reps, hy } = lungeCommon(frames);
     if (!reps.length) return { view: 'fro', reps: [], metrics: [], notes: ['Nessun affondo riconosciuto nella ripresa frontale.'], key: null };
     const vl = clean(series(frames, m => valgus(m, 'l'))), vr = clean(series(frames, m => valgus(m, 'r')));
     const hx = clean(series(frames, m => mid(m[23], m[24]).x)), pw = pct(series(frames, m => dist(m[23], m[24])), 0.5);
-    const per = reps.map(r => { const m = frames[r.peak].lm || frames.find(f => f.lm).lm; return { front: r.front, valg: maxIn(r.front === 'l' ? vl : vr, r.start, r.end).v, pelvis: pelvisTilt(m), tl: trunkLat(m), sway: (maxIn(hx, r.start, r.end).v - minIn(hx, r.start, r.end).v) / pw * 100 }; });
+    const cam = cameraRoll(frames, standingIdx(hy)), roll = cam.roll;
+    const pelS = clean(series(frames, m => Math.abs(pelvisC(m, roll)))), tlS = clean(series(frames, m => Math.abs(trunkLatC(m, roll))));
+    const per = reps.map(r => { return { front: r.front, valg: maxIn(r.front === 'l' ? vl : vr, r.start, r.end).v, pelvis: pelS[r.peak], tl: tlS[r.peak], sway: (maxIn(hx, r.start, r.end).v - minIn(hx, r.start, r.end).v) / pw * 100 }; });
     const metrics = [];
-    [['valg', 'Valgo ginocchio anteriore', '°', 5], ['pelvis', 'Inclinazione del bacino', '°', 2], ['tl', 'Inclinazione laterale del tronco', '°', 2], ['sway', 'Oscillazione laterale del bacino', '% bacino', 10]].forEach(([k, lab, u, mdc]) => {
+    [['valg', 'Valgo ginocchio anteriore', '°', 5], ['pelvis', 'Inclinazione del bacino', '°', 3], ['tl', 'Inclinazione laterale del tronco', '°', 3], ['sway', 'Oscillazione laterale del bacino', '% bacino', 10]].forEach(([k, lab, u, mdc]) => {
       const s = bySide(per, k);
       ['r', 'l'].forEach(sd => { if (s[sd].length) metrics.push(M('luf_' + k + '_' + sd, `${lab} – ${sd === 'r' ? 'destra' : 'sinistra'} avanti`, u, s[sd], { dir: 'down', mdc, side: sd, pair: 'luf_' + k })); });
       if (s.l.length && s.r.length) metrics.push(M('luf_' + k + '_asym', `${lab} – differenza dx/sx`, u, [Math.abs(mean(s.l) - mean(s.r))], { dir: 'down', mdc, asym: true, pair: 'luf_' + k }));
     });
     const nl = per.filter(x => x.front === 'l').length, nr = per.length - nl;
     const notes = [`Affondi riconosciuti: ${per.length} (destra avanti: ${nr}, sinistra avanti: ${nl}).`];
+    const rn = rollNote(cam); if (rn) notes.push(rn);
     if (!nl || !nr) notes.push('Per le asimmetrie servono affondi con entrambe le gambe avanti nello stesso video.');
     return { view: 'fro', reps, metrics, notes, key: reps[0].peak };
   }
@@ -346,9 +365,9 @@
     sq_knee: { t: 'min', ok: 100, warn: 80 }, sq_hip: { t: 'min', ok: 90, warn: 70 }, sq_trunk: { t: 'max', ok: 45, warn: 55 },
     sq_tt: { t: 'max', ok: 15, warn: 25 }, sq_heel: { t: 'max', ok: 3, warn: 6 },
     sqf_vr: { t: 'max', ok: 10, warn: 15 }, sqf_vl: { t: 'max', ok: 10, warn: 15 }, sqf_vasym: { t: 'max', ok: 5, warn: 10 },
-    sqf_shift: { t: 'max', ok: 10, warn: 20 }, sqf_pelvis: { t: 'max', ok: 3, warn: 6 }, sqf_trunk: { t: 'max', ok: 3, warn: 6 }, sqf_kar: { t: 'min', ok: 0.9, warn: 0.75 },
+    sqf_shift: { t: 'max', ok: 10, warn: 20 }, sqf_pelvis: { t: 'max', ok: 5, warn: 8 }, sqf_trunk: { t: 'max', ok: 4, warn: 7 }, sqf_kar: { t: 'min', ok: 0.9, warn: 0.75 },
     sts_trunk: { t: 'max', ok: 55, warn: 65 }, sts_kext: { t: 'max', ok: 15, warn: 25 }, sts_hands: { t: 'max', ok: 0, warn: 1 }, sts_fat: { t: 'max', ok: 20, warn: 35 },
-    luf_valg: { t: 'max', ok: 10, warn: 15 }, luf_valg_asym: { t: 'max', ok: 5, warn: 10 }, luf_pelvis: { t: 'max', ok: 4, warn: 7 }, luf_pelvis_asym: { t: 'max', ok: 3, warn: 5 },
+    luf_valg: { t: 'max', ok: 10, warn: 15 }, luf_valg_asym: { t: 'max', ok: 5, warn: 10 }, luf_pelvis: { t: 'max', ok: 5, warn: 8 }, luf_pelvis_asym: { t: 'max', ok: 4, warn: 6 },
     luf_tl: { t: 'max', ok: 5, warn: 8 }, luf_tl_asym: { t: 'max', ok: 3, warn: 5 }, luf_sway: { t: 'max', ok: 30, warn: 50 }, luf_sway_asym: { t: 'max', ok: 15, warn: 25 },
     run_osc: { t: 'max', ok: 12, warn: 15 }, run_osc_cm: { t: 'max', ok: 10, warn: 12 }, run_over: { t: 'max', ok: 15, warn: 25 }, run_tib: { t: 'max', ok: 10, warn: 15 },
     run_kic: { t: 'min', ok: 10, warn: 5 }, run_kmax: { t: 'min', ok: 35, warn: 28 }, run_trunk: { t: 'max', ok: 15, warn: 20 }, run_ct_asym: { t: 'max', ok: 4, warn: 8 }, run_kmax_asym: { t: 'max', ok: 5, warn: 8 },
@@ -376,8 +395,10 @@
     const r = refFor(m, refs);
     if (!r) return { st: 'info', txt: '' };
     const dec = m.dec != null ? m.dec : 0;
-    if (r.t === 'min') return { st: v >= r.ok ? 'ok' : v >= r.warn ? 'warn' : 'bad', txt: '≥ ' + r.ok.toFixed(dec) };
-    return { st: v <= r.ok ? 'ok' : v <= r.warn ? 'warn' : 'bad', txt: '≤ ' + r.ok.toFixed(dec) };
+    // "Al limite": fuori dalla soglia di meno dell'errore di misura del parametro
+    const tol = Math.min(m.mdc || 0, Math.abs(r.warn - r.ok) / 2);
+    if (r.t === 'min') return { st: v >= r.ok ? 'ok' : v >= r.warn ? (r.ok - v < tol ? 'edge' : 'warn') : 'bad', txt: '≥ ' + r.ok.toFixed(dec) };
+    return { st: v <= r.ok ? 'ok' : v <= r.warn ? (v - r.ok < tol ? 'edge' : 'warn') : 'bad', txt: '≤ ' + r.ok.toFixed(dec) };
   }
   // Confronto tra due sessioni
   function compare(a, b) {
@@ -394,6 +415,6 @@
     lunge: { name: 'Affondo', views: [['fro', 'Ripresa frontale', lungeFrontal], ['lat', 'Ripresa laterale', lungeLateral]] },
     run: { name: 'Corsa su tapis roulant', views: [['lat', 'Ripresa laterale', runLateral]], fps: 60, maxDur: 12 }
   };
-  const api = { SIDE, TESTS, REF, T5, N30, ang3, vert, valgus, findReps, evaluate, compare, refFor, mean, squatLateral, squatFrontal, sitToStand, lungeFrontal, lungeLateral, runLateral, detected };
+  const api = { lineAng, SIDE, TESTS, REF, T5, N30, ang3, vert, valgus, findReps, evaluate, compare, refFor, mean, squatLateral, squatFrontal, sitToStand, lungeFrontal, lungeLateral, runLateral, detected };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MA = api;
 })(this);
