@@ -52,10 +52,11 @@ main{max-width:960px;margin:auto;padding:20px 16px 60px}
 .cl span,.mute{color:var(--mute);font-size:14px}
 .form{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:12px}
 .form .wide{grid-column:1/-1}
-.tests{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.tests{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:10px}
+.kino{width:100%;display:block;border-radius:12px;margin-top:14px}
 .tests button{min-height:84px;font-size:17px;font-weight:500;display:flex;flex-direction:column;justify-content:center;gap:2px}
 .tests button small{font-weight:400;color:var(--mute);font-size:13px}
-@media(max-width:760px){.tests{grid-template-columns:1fr 1fr}}@media(max-width:400px){.tests{grid-template-columns:1fr}.tests button{min-height:60px}}
+
 table{width:100%;border-collapse:collapse;font-size:15px}
 th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:500;color:var(--mute);font-size:13px}

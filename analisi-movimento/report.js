@@ -19,6 +19,19 @@
     sq_down: ['Durata della discesa', '', ''], sq_up: ['Durata della risalita', '', ''],
     sqf_vr: ['Allineamento del ginocchio destro', 'Il ginocchio destro resta in linea con il piede.', 'Scendendo, il ginocchio destro tende ad andare verso l\'interno. È da controllare perché aumenta il carico sulle strutture del ginocchio; spesso è legato alla forza dei glutei, in particolare del medio gluteo.'],
     sqf_vl: ['Allineamento del ginocchio sinistro', 'Il ginocchio sinistro resta in linea con il piede.', 'Scendendo, il ginocchio sinistro tende ad andare verso l\'interno. È da controllare perché aumenta il carico sulle strutture del ginocchio; spesso è legato alla forza dei glutei, in particolare del medio gluteo.'],
+    sqf_dvr: ['Allineamento del ginocchio destro', 'Scendendo, il ginocchio destro resta in linea con il piede.', 'Scendendo, il ginocchio destro tende ad andare verso l\'interno rispetto a come lo tieni in piedi. È da controllare perché aumenta il carico sulle strutture del ginocchio; spesso è legato alla forza dei glutei, in particolare del medio gluteo.'],
+    sqf_dvl: ['Allineamento del ginocchio sinistro', 'Scendendo, il ginocchio sinistro resta in linea con il piede.', 'Scendendo, il ginocchio sinistro tende ad andare verso l\'interno rispetto a come lo tieni in piedi. È da controllare perché aumenta il carico sulle strutture del ginocchio; spesso è legato alla forza dei glutei, in particolare del medio gluteo.'],
+    sqf_dvasym: ['Simmetria tra le ginocchia', 'Le due ginocchia si muovono in modo simile.', 'Le due ginocchia si comportano in modo diverso: una va più verso l\'interno dell\'altra.'],
+    luf_dvalg: ['Allineamento del ginocchio avanti', 'Il ginocchio della gamba avanti resta in linea con il piede.', 'Il ginocchio della gamba avanti tende ad andare verso l\'interno durante l\'affondo.'],
+    luf_dvalg_asym: ['Simmetria del ginocchio tra destra e sinistra', 'Il ginocchio si comporta in modo simile con le due gambe.', 'Il ginocchio si comporta in modo diverso tra destra e sinistra.'],
+    lsd_dvalg: ['Allineamento del ginocchio in appoggio', 'Scendendo dal gradino il ginocchio resta in linea con il piede.', 'Scendendo dal gradino il ginocchio tende ad andare verso l\'interno: il controllo di anca e ginocchio su una gamba sola è da allenare, in particolare la forza dei glutei.'],
+    lsd_dvalg_asym: ['Simmetria tra le due gambe (ginocchio)', 'Le due gambe controllano il ginocchio in modo simile.', 'Una gamba controlla il ginocchio meno bene dell\'altra: c\'è una differenza tra destra e sinistra da recuperare.'],
+    lsd_pelvis: ['Stabilità del bacino su una gamba', 'Il bacino resta orizzontale mentre scendi.', 'Mentre scendi il bacino cade dal lato della gamba libera: è il segno di un medio gluteo che fatica a sostenere il peso.'],
+    lsd_pelvis_asym: ['Simmetria del bacino tra destra e sinistra', 'Il bacino si comporta in modo simile sulle due gambe.', 'Il bacino è meno stabile quando sei in appoggio su una delle due gambe.'],
+    lsd_trunk: ['Busto su una gamba', 'Il busto resta dritto mentre scendi.', 'Mentre scendi il busto si piega di lato per compensare.'],
+    lsd_depth: ['Profondità della discesa', '', ''],
+    jmp_best: ['Altezza del salto migliore', '', ''], jmp_h: ['Altezza media dei salti', '', ''], jmp_ft: ['Tempo in aria', '', ''],
+    jmp_cm: ['Piegamento prima del salto', '', ''], jmp_land: ['Ammortizzazione all\'atterraggio', '', ''],
     sqf_vasym: ['Simmetria tra le ginocchia', 'Le due ginocchia si muovono in modo simile.', 'Le due ginocchia si comportano in modo diverso: una va più verso l\'interno dell\'altra.'],
     sqf_shift: ['Distribuzione del peso', 'Il peso è distribuito in modo equilibrato tra le due gambe.', 'Il bacino si sposta di lato ({s}): tendi a caricare di più una gamba.'],
     sqf_pelvis: ['Posizione del bacino', 'Il bacino resta orizzontale.', 'Il bacino si inclina ({s}).'],
@@ -66,7 +79,7 @@
     let name = e[0];
     if (m.side && !m.k.startsWith('sqf_')) {
       const sd = m.side === 'r' ? 'destra' : 'sinistra';
-      name += m.k.startsWith('run_') ? (m.side === 'r' ? ' (gamba destra)' : ' (gamba sinistra)') : ` (${sd} avanti)`;
+      name += m.k.startsWith('run_') ? (m.side === 'r' ? ' (gamba destra)' : ' (gamba sinistra)') : m.k.startsWith('lsd_') ? (m.side === 'r' ? ' (in appoggio sulla destra)' : ' (in appoggio sulla sinistra)') : ` (${sd} avanti)`;
     }
     const s = m.sideTxt || '';
     return { name, ok: e[1], ko: (e[2] || '').replace('{s}', s).replace(' ()', '') };
@@ -82,7 +95,7 @@
     const MA = d.MA, refs = d.refs, ctx = d.ctx || {};
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
     const W = 210, H = 297, M = 16, CW = W - 2 * M;
-    const C = { ink: [13, 14, 16], mute: [95, 99, 106], band: [20, 21, 23], acc: [255, 79, 0], ok: [24, 121, 74], warn: [214, 150, 20], bad: [196, 50, 15], line: [214, 216, 220], soft: [242, 243, 245], okZ: [196, 230, 210], warnZ: [250, 226, 170], badZ: [246, 200, 188] };
+    const C = { ink: [20, 33, 46], mute: [92, 104, 117], band: [46, 78, 107], acc: [91, 141, 184], chip: [62, 96, 128], light: [214, 230, 243], ok: [24, 121, 74], warn: [214, 150, 20], bad: [196, 50, 15], line: [214, 216, 220], soft: [232, 241, 248], okZ: [196, 230, 210], warnZ: [250, 226, 170], badZ: [246, 200, 188] };
     const fill = c => doc.setFillColor(c[0], c[1], c[2]), stroke = c => doc.setDrawColor(c[0], c[1], c[2]), color = c => doc.setTextColor(c[0], c[1], c[2]);
     const font = (sz, st) => { doc.setFont('helvetica', st || 'normal'); doc.setFontSize(sz); };
     const text = (s, x, y, o) => doc.text(clean(s), x, y, o);
@@ -95,21 +108,21 @@
 
     /* ---- intestazione ---- */
     fill(C.band); doc.rect(0, 0, W, 72, 'F');
-    fill(C.acc); doc.circle(M + 1.6, 17.4, 1.6, 'F');
-    font(10, 'bold'); color(C.acc); text('Valutazione del movimento', M + 5, 18.5);
+    fill(C.light); doc.circle(M + 1.6, 17.4, 1.6, 'F');
+    font(10, 'bold'); color(C.light); text('Valutazione del movimento', M + 5, 18.5);
     const nThumb = Object.values(d.session.views || {}).filter(v => v.thumb).slice(0, 2).length;
     const avail = W - M - nThumb * 51 - M - 2;
     let ts = 30; font(ts, 'bold'); while (doc.getTextWidth(clean(d.testName)) > avail && ts > 16) { ts -= 1; font(ts, 'bold'); }
     color([255, 255, 255]); text(d.testName, M, 33);
-    font(11); color([200, 204, 210]);
+    font(11); color(C.light);
     doc.text(wrap([d.client.name, longDate(d.session.date), fin(ctx.age) ? ctx.age + ' anni' : ''].filter(Boolean).join('  •  '), avail)[0], M, 41);
     const extra = []; if (d.session.speed) extra.push(`tapis roulant ${String(d.session.speed).replace('.', ',')} km/h${d.session.incline ? ', pendenza ' + d.session.incline + '%' : ''}`);
     if (d.session.protocol === '30s') extra.push('protocollo 30 secondi'); else if (d.session.protocol === '5x') extra.push('protocollo 5 alzate');
-    if (extra.length) { font(9.5); text(extra.join('  •  '), M, 47); }
+    if (extra.length) { font(9.5); color(C.light); text(extra.join('  •  '), M, 47); }
     // riquadri di sintesi
-    const chip = (x, n, lab, c) => { fill([34, 36, 40]); doc.roundedRect(x, 52, 37, 14, 2.5, 2.5, 'F'); font(17, 'bold'); color(c); text(String(n), x + 3.5, 61.6); font(8); color([200, 204, 210]); const l = wrap(lab, 21); doc.text(l, x + 12.5, l.length > 1 ? 57.8 : 60); };
-    chip(M, good.length, good.length === 1 ? 'punto di forza' : 'punti di forza', [90, 210, 140]);
-    chip(M + 40, work.length, work.length === 1 ? 'aspetto su cui lavorare' : 'aspetti su cui lavorare', work.length ? [255, 140, 90] : [90, 210, 140]);
+    const chip = (x, n, lab, c) => { fill(C.chip); doc.roundedRect(x, 52, 37, 14, 2.5, 2.5, 'F'); font(17, 'bold'); color(c); text(String(n), x + 3.5, 61.6); font(8); color(C.light); const l = wrap(lab, 21); doc.text(l, x + 12.5, l.length > 1 ? 57.8 : 60); };
+    chip(M, good.length, good.length === 1 ? 'punto di forza' : 'punti di forza', [150, 225, 180]);
+    chip(M + 40, work.length, work.length === 1 ? 'aspetto su cui lavorare' : 'aspetti su cui lavorare', work.length ? [255, 196, 140] : [150, 225, 180]);
     // scheletri
     const thumbs = Object.values(d.session.views || {}).map(v => v.thumb).filter(Boolean).slice(0, 2);
     const th = 60, tw = th * 0.8; let tx = W - M - thumbs.length * tw - (thumbs.length - 1) * 3;
@@ -141,12 +154,24 @@
     if (good.length) good.slice(0, 6).forEach(m => { const p = plain(m); item(p.name, '', p.ok, C.ok); });
     else { font(10); color(C.mute); text('In questa valutazione non ci sono ancora valori nella norma: è il punto di partenza su cui costruire.', M, y); y += 7; }
     y += 3;
-    heading('Su cosa lavoriamo', C.acc);
+    heading('Su cosa lavoriamo', C.band);
     if (work.length) work.forEach(m => { const p = plain(m); item(p.name, fmt(m) + '  (obiettivo ' + clean(m.e.txt) + ')', p.ko, m.e.st === 'bad' ? C.bad : C.warn); });
     else { font(10); color(C.mute); text('Nessun aspetto critico emerso in questa valutazione.', M, y); y += 7; }
 
+    // sequenza del movimento (kinogramma)
+    const kinos = Object.entries(d.session.views || {}).filter(([, v]) => v.kino);
+    if (kinos.length) {
+      y += 3; heading('Il movimento', C.acc);
+      kinos.forEach(([k, v]) => {
+        const ih = CW / 4; need(ih + 9);
+        font(9); color(C.mute); text(k === 'lat' ? 'Ripresa laterale' : 'Ripresa frontale', M, y); y += 2.5;
+        try { doc.addImage(v.kino, 'JPEG', M, y, CW, ih); } catch (e) { }
+        y += ih + 6;
+      });
+    }
+
     if (d.note && d.note.trim()) {
-      y += 3; heading('Indicazioni', C.ink);
+      y += 3; heading('Indicazioni', C.acc);
       font(10); const nl = wrap(d.note.trim(), CW - 10);
       const bh = nl.length * 4.1 + 6; need(bh + 2);
       fill(C.soft); doc.roundedRect(M, y - 4, CW, bh, 2.5, 2.5, 'F');
@@ -154,7 +179,7 @@
     }
 
     if (d.prev) {
-      y += 3; need(90); heading('Rispetto al ' + shortDate(d.prev.date), C.ink);
+      y += 3; need(90); heading('Rispetto al ' + shortDate(d.prev.date), C.acc);
       // foto prima/dopo, stessa fase del movimento
       const pairs = ['lat', 'fro'].filter(k => d.prev.views && d.prev.views[k] && d.prev.views[k].thumb && d.session.views[k] && d.session.views[k].thumb);
       if (pairs.length) {
@@ -183,7 +208,7 @@
     }
 
     /* ---- numeri con barre ---- */
-    y += 3; heading('I tuoi numeri', C.ink);
+    y += 3; heading('I tuoi numeri', C.acc);
     font(8); color(C.mute); need(6); text('Verde: nella norma  •  giallo: da osservare  •  rosso: da migliorare. Il segno nero è il tuo valore.', M, y); y += 6;
     all.forEach(m => {
       need(9); const p = plain(m), r = MA.refFor(m, refs);
