@@ -85,22 +85,43 @@ async function readVideo(file, onProg, opt) {
 }
 
 /* ---------------- Disegno scheletro ---------------- */
-const BONES = [[11, 12], [11, 23], [12, 24], [23, 24], [11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [24, 26], [26, 28], [27, 29], [29, 31], [27, 31], [28, 30], [30, 32], [28, 32]];
-function drawSkel(cx, lm, map, lw) {
-  const P = i => map(lm[i]);
+// Solo dalle spalle ai piedi: braccia e testa non servono a nessuna misura e fanno solo rumore
+const BONES = [[11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 29], [29, 31], [28, 30], [30, 32]];
+const LEFT = new Set([11, 23, 25, 27, 29, 31]);
+// mode: { only: 'l'|'r' } disegna un solo lato (riprese laterali: il lato lontano è stimato male); { faint: 'l'|'r' } lo attenua
+function drawSkel(cx, lm, map, lw, mode) {
+  mode = mode || {};
+  const P = i => map(lm[i]), sideOf = i => LEFT.has(i) ? 'l' : 'r';
   cx.lineCap = 'round'; cx.lineWidth = lw;
   for (const [a, b] of BONES) {
-    cx.strokeStyle = (a === 11 && b === 12) || (a === 23 && b === 24) ? '#ffffff' : a % 2 ? '#ff4f00' : '#4fc3f7';
-    cx.globalAlpha = Math.min(lm[a].v, lm[b].v) < 0.4 ? 0.35 : 1;
+    const cross = (a === 11 && b === 12) || (a === 23 && b === 24);
+    if (mode.only && (cross || sideOf(a) !== mode.only)) continue;
+    cx.strokeStyle = cross ? '#ffffff' : LEFT.has(a) ? '#ff4f00' : '#4fc3f7';
+    cx.globalAlpha = (mode.faint && !cross && sideOf(a) === mode.faint) || Math.min(lm[a].v, lm[b].v) < 0.4 ? 0.3 : 1;
     const p = P(a), q = P(b); cx.beginPath(); cx.moveTo(p.x, p.y); cx.lineTo(q.x, q.y); cx.stroke();
   }
   cx.globalAlpha = 1; cx.fillStyle = '#fff';
-  for (const i of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) { const p = P(i); cx.beginPath(); cx.arc(p.x, p.y, lw * 0.9, 0, 7); cx.fill(); }
+  for (const i of [11, 12, 23, 24, 25, 26, 27, 28]) {
+    if (mode.only && sideOf(i) !== mode.only) continue;
+    cx.globalAlpha = mode.faint && sideOf(i) === mode.faint ? 0.3 : 1;
+    const p = P(i); cx.beginPath(); cx.arc(p.x, p.y, lw * 0.9, 0, 7); cx.fill();
+  }
+  cx.globalAlpha = 1;
+}
+// quale lato mostrare: nelle riprese laterali di squat e sit-to-stand solo quello vicino alla camera,
+// nella corsa quello lontano attenuato, nell'affondo entrambi (servono gamba avanti e gamba dietro)
+function skelMode(test, k, side, lm) {
+  if (k !== 'lat') return {};
+  const near = side || (lm && ((lm[23].v + lm[25].v + lm[27].v) >= (lm[24].v + lm[26].v + lm[28].v) ? 'l' : 'r'));
+  if (!near) return {};
+  if (test === 'squat' || test === 'sts') return { only: near };
+  if (test === 'run') return { faint: near === 'l' ? 'r' : 'l' };
+  return {};
 }
 function thumbOf(lm, label) {
   const W = 280, H = 350, c = document.createElement('canvas'); c.width = W; c.height = H;
   const cx = c.getContext('2d'); cx.fillStyle = '#141517'; cx.fillRect(0, 0, W, H);
-  const pts = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32].map(i => lm[i]);
+  const pts = [11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32].map(i => lm[i]);
   const x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x)), y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y));
   const s = Math.min((W - 50) / Math.max(1, x1 - x0), (H - 60) / Math.max(1, y1 - y0));
   const ox = (W - (x1 - x0) * s) / 2, oy = 30 + (H - 60 - (y1 - y0) * s) / 2;
@@ -204,7 +225,7 @@ async function keyImage(raw, idx, test, k, side, label, rep) {
   } catch (e) { console.warn('foto non disponibile', e); }
   const sc = 1.15;
   const trail = k === 'fro' && rep ? raw.frames.slice(rep.start, rep.end + 1).map(x => x.lm) : null;
-  drawSkel(cx, f.lm, map, 4.5);
+  drawSkel(cx, f.lm, map, 4.5, skelMode(test, k, side, f.lm));
   annotate(cx, f.lm, map, test, k, side, sc, trail);
   cx.font = `500 ${Math.round(15 * sc)}px Geist, system-ui, sans-serif`;
   const w = cx.measureText(label).width + 16; cx.fillStyle = 'rgba(13,14,16,.85)'; rrect(cx, 10, 10, w, 28, 6); cx.fill();
@@ -334,7 +355,7 @@ function mountPlayers() {
       const f = fr[i]; if (!f.lm) return;
       const s = Math.min(c.width / raw.w, c.height / raw.h), ox = (c.width - raw.w * s) / 2, oy = (c.height - raw.h * s) / 2;
       const map = p => ({ x: ox + p.x * s, y: oy + p.y * s });
-      drawSkel(cx, f.lm, map, 3 * devicePixelRatio);
+      drawSkel(cx, f.lm, map, 3 * devicePixelRatio, skelMode(d.test, k, d.result.views[k].side, f.lm));
       const trail = k === 'fro' ? fr.slice(Math.max(0, i - 20), i + 1).map(x => x.lm) : null;
       annotate(cx, f.lm, map, d.test, k, d.result.views[k].side, 0.85 * devicePixelRatio, trail);
     };
@@ -597,7 +618,7 @@ function drawLive(lm, W, H, now) {
   fe.textContent = live.rec ? (fr.ok ? 'Registrazione in corso' : fr.txt) : fr.txt;
   fe.className = 'lpill ' + (fr.ok ? 'ok' : 'warn');
   if (!lm) { document.getElementById('lbig').innerHTML = ''; document.getElementById('lmsg').innerHTML = ''; return; }
-  drawSkel(cx, lm, p => ({ x: ox + p.x * s, y: oy + p.y * s }), 4 * dpr);
+  drawSkel(cx, lm, p => ({ x: ox + p.x * s, y: oy + p.y * s }), 4 * dpr, skelMode(S.draft.test, live.k, '', lm));
   const d = S.draft, info = liveInfo(d.test, live.k, lm);
   // ripetizioni con lo stesso algoritmo dell'analisi, aggiornate due volte al secondo
   if (live.rec && now - (live.lastCount || 0) > 0.5 && live.frames.length > 10) {
