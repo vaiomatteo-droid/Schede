@@ -113,6 +113,105 @@ function thumbOf(lm, label) {
   return c.toDataURL('image/jpeg', 0.8);
 }
 
+
+/* ---------------- Annotazioni: angoli e linee sul corpo ---------------- */
+const COL = { ok: '#3fbf7a', warn: '#f0b429', bad: '#ff6a4d', edge: '#c8ccd2', info: '#ffffff' };
+function rrect(cx, x, y, w, h, r) { cx.beginPath(); cx.moveTo(x + r, y); cx.arcTo(x + w, y, x + w, y + h, r); cx.arcTo(x + w, y + h, x, y + h, r); cx.arcTo(x, y + h, x, y, r); cx.arcTo(x, y, x + w, y, r); cx.closePath(); }
+function tagAt(cx, x, y, txt, col, sc) {
+  const fs = Math.round(15 * sc); cx.font = `600 ${fs}px Geist, system-ui, sans-serif`;
+  const w = cx.measureText(txt).width + 12 * sc, h = fs + 9 * sc;
+  x = Math.max(w / 2 + 2, Math.min(cx.canvas.width - w / 2 - 2, x)); y = Math.max(h / 2 + 2, Math.min(cx.canvas.height - h / 2 - 2, y));
+  cx.fillStyle = 'rgba(13,14,16,.85)'; rrect(cx, x - w / 2, y - h / 2, w, h, 6 * sc); cx.fill();
+  cx.fillStyle = col; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(txt, x, y + 1 * sc); cx.textAlign = 'start'; cx.textBaseline = 'alphabetic';
+}
+function dashed(cx, a, b, col, sc) { cx.save(); cx.setLineDash([6 * sc, 5 * sc]); cx.strokeStyle = col; cx.lineWidth = 2 * sc; cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); cx.restore(); }
+// arco nell'angolo a-b-c (vertice b); etichetta dal lato opposto all'angolo, così non copre gli arti
+function arcAt(cx, A, B, C, txt, col, sc) {
+  const a1 = Math.atan2(A.y - B.y, A.x - B.x), a2 = Math.atan2(C.y - B.y, C.x - B.x);
+  let d = a2 - a1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  const r = 30 * sc;
+  cx.beginPath(); cx.moveTo(B.x, B.y); cx.arc(B.x, B.y, r, a1, a1 + d, d < 0); cx.closePath(); cx.fillStyle = col + '4d'; cx.fill();
+  cx.beginPath(); cx.arc(B.x, B.y, r, a1, a1 + d, d < 0); cx.strokeStyle = col; cx.lineWidth = 3 * sc; cx.stroke();
+  const m = a1 + d / 2 + Math.PI, lr = r + 26 * sc;
+  tagAt(cx, B.x + Math.cos(m) * lr, B.y + Math.sin(m) * lr, txt, col, sc);
+}
+const stCol = (key, v, mdc) => COL[MA.evaluate({ k: key, v, mdc: mdc == null ? 5 : mdc }, S.refs, {}).st] || COL.info;
+function annotate(cx, lm, map, test, k, side, sc, trail) {
+  const P = i => map(lm[i]), mid2 = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const flex = (s) => { const Q = MA.SIDE[s]; return 180 - MA.ang3(lm[Q.h], lm[Q.k], lm[Q.a]); };
+  const near = side || ((lm[23].v + lm[25].v + lm[27].v) >= (lm[24].v + lm[26].v + lm[28].v) ? 'l' : 'r');
+  const Q = MA.SIDE[near];
+  const trunkArc = (key, hipP, shP, val) => { const up = { x: hipP.x, y: hipP.y - Math.hypot(shP.x - hipP.x, shP.y - hipP.y) }; dashed(cx, hipP, up, 'rgba(255,255,255,.7)', sc); arcAt(cx, up, hipP, shP, 'busto ' + Math.round(val) + '°', key ? stCol(key, val) : COL.info, sc); };
+  if (k === 'lat' && test !== 'run') {
+    if (test === 'lunge') {
+      ['l', 'r'].forEach(s => { const R = MA.SIDE[s], f = flex(s); if (f > 25) arcAt(cx, P(R.h), P(R.k), P(R.a), Math.round(f) + '°', stCol('lul_knee', f), sc); });
+      const h = mid2(P(23), P(24)), sh = mid2(P(11), P(12));
+      trunkArc('lul_trunk', h, sh, MA.vert(mid2(lm[23], lm[24]), mid2(lm[11], lm[12])));
+    } else {
+      const kf = flex(near), hf = 180 - MA.ang3(lm[Q.s], lm[Q.h], lm[Q.k]), tr = MA.vert(lm[Q.h], lm[Q.s]);
+      arcAt(cx, P(Q.h), P(Q.k), P(Q.a), 'ginocchio ' + Math.round(kf) + '°', test === 'squat' ? stCol('sq_knee', kf) : COL.info, sc);
+      if (test === 'squat') arcAt(cx, P(Q.s), P(Q.h), P(Q.k), 'anca ' + Math.round(hf) + '°', stCol('sq_hip', hf), sc);
+      else trunkArc('sts_trunk', P(Q.h), P(Q.s), tr);
+      if (test === 'squat') { const up = { x: P(Q.h).x, y: P(Q.h).y - Math.hypot(P(Q.s).x - P(Q.h).x, P(Q.s).y - P(Q.h).y) }; dashed(cx, P(Q.h), up, 'rgba(255,255,255,.7)', sc); tagAt(cx, up.x, up.y - 14 * sc, 'busto ' + Math.round(tr) + '°', stCol('sq_trunk', tr), sc); }
+    }
+  } else if (k === 'lat' && test === 'run') {
+    const A = P(Q.a), K = P(Q.k), dir = Math.sign(lm[Q.f].x - lm[Q.he].x) || 1;
+    const tib = Math.atan2((lm[Q.a].x - lm[Q.k].x) * dir, lm[Q.a].y - lm[Q.k].y) * 180 / Math.PI;
+    dashed(cx, K, { x: K.x, y: A.y }, 'rgba(255,255,255,.7)', sc);
+    tagAt(cx, A.x + dir * 46 * sc, A.y - 10 * sc, 'tibia ' + Math.round(tib) + '°', stCol('run_tib', tib, 4), sc);
+    const kf = flex(near); arcAt(cx, P(Q.h), K, A, 'ginocchio ' + Math.round(kf) + '°', COL.info, sc);
+  } else if (k === 'fro') {
+    // linea anca-caviglia: quanto il ginocchio se ne allontana è il valgo
+    if (trail) [['l', 25], ['r', 26]].forEach(([s, ki]) => { const pts = trail.map(m => m && map(m[ki])).filter(Boolean); if (pts.length > 2) { cx.save(); cx.strokeStyle = 'rgba(255,255,255,.9)'; cx.lineWidth = 2.5 * sc; cx.setLineDash([2 * sc, 4 * sc]); cx.beginPath(); pts.forEach((p, i) => i ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y)); cx.stroke(); cx.restore(); } });
+    ['r', 'l'].forEach(s => {
+      const R = MA.SIDE[s], vg = MA.valgus(lm, s); if (!fin(vg)) return;
+      const key = test === 'squat' ? (s === 'r' ? 'sqf_vr' : 'sqf_vl') : 'luf_valg';
+      dashed(cx, P(R.h), P(R.a), 'rgba(255,255,255,.55)', sc);
+      const K = P(R.k), out = (P(R.h).x + P(R.a).x) / 2 < (P(23).x + P(24).x) / 2 ? -1 : 1;
+      tagAt(cx, K.x + out * 52 * sc, K.y, (s === 'r' ? 'dx ' : 'sx ') + Math.round(vg) + '°', stCol(key, vg), sc);
+    });
+    const ar = lm[27].v > 0.5 && lm[28].v > 0.5 ? MA.lineAng(lm[27], lm[28]) : 0, roll = test === 'squat' && Math.abs(ar) <= 6 ? ar : 0;
+    const pv = Math.abs(MA.lineAng(lm[23], lm[24]) - roll), H = mid2(P(23), P(24));
+    tagAt(cx, H.x, H.y - 30 * sc, 'bacino ' + Math.round(pv) + '°', stCol(test === 'squat' ? 'sqf_pelvis' : 'luf_pelvis', pv, 3), sc);
+  }
+}
+function bodyBox(lm, W, H) {
+  const pts = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32].map(i => lm[i]);
+  let x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x)), y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y));
+  const pad = 0.14 * (y1 - y0); x0 -= pad * 1.6; x1 += pad * 1.6; y0 -= pad * 2.2; y1 += pad * 0.7;
+  let w = x1 - x0, h = y1 - y0; const ar = 0.8;
+  if (w / h > ar) { const nh = w / ar; y0 -= (nh - h) / 2; h = nh; } else { const nw = h * ar; x0 -= (nw - w) / 2; w = nw; }
+  return { x: x0, y: y0, w, h };
+}
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+// fotogramma chiave: foto reale ritagliata sul corpo, con scheletro, angoli e (frontale) traccia del ginocchio
+async function keyImage(raw, idx, test, k, side, label, rep) {
+  const f = raw.frames[idx]; if (!f || !f.lm) return '';
+  const OW = 480, OH = 600, c = document.createElement('canvas'); c.width = OW; c.height = OH; const cx = c.getContext('2d');
+  cx.fillStyle = '#141517'; cx.fillRect(0, 0, OW, OH);
+  const b = bodyBox(f.lm, raw.w, raw.h), s = OW / b.w, map = p => ({ x: (p.x - b.x) * s, y: (p.y - b.y) * s });
+  try {
+    if (raw.url) {
+      const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = raw.url;
+      await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
+      await seek(v, f.t); cx.drawImage(v, b.x, b.y, b.w, b.h, 0, 0, OW, OH);
+    } else if (raw.imgs && raw.imgs.length) {
+      const nearI = raw.imgs.reduce((a, x) => Math.abs(x.t - f.t) < Math.abs(a.t - f.t) ? x : a);
+      const im = await loadImg(nearI.src), q = im.width / raw.w;
+      cx.drawImage(im, b.x * q, b.y * q, b.w * q, b.h * q, 0, 0, OW, OH);
+    }
+    cx.fillStyle = 'rgba(0,0,0,.28)'; cx.fillRect(0, 0, OW, OH);
+  } catch (e) { console.warn('foto non disponibile', e); }
+  const sc = 1.15;
+  const trail = k === 'fro' && rep ? raw.frames.slice(rep.start, rep.end + 1).map(x => x.lm) : null;
+  drawSkel(cx, f.lm, map, 4.5);
+  annotate(cx, f.lm, map, test, k, side, sc, trail);
+  cx.font = `500 ${Math.round(15 * sc)}px Geist, system-ui, sans-serif`;
+  const w = cx.measureText(label).width + 16; cx.fillStyle = 'rgba(13,14,16,.85)'; rrect(cx, 10, 10, w, 28, 6); cx.fill();
+  cx.fillStyle = '#ececee'; cx.fillText(label, 18, 30);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+
 /* ---------------- Viste ---------------- */
 function nav(v) { S.view = v; window.scrollTo(0, 0); render(); }
 function ctxFor(sess) { const c = S.clients.find(x => x.id === sess.clientId) || {}; const y = parseInt((sess.date || '').slice(0, 4), 10); return { age: c.birth ? y - c.birth : NaN, sex: c.sex || '', side: c.side || '' }; }
@@ -234,7 +333,10 @@ function mountPlayers() {
       let i = Math.round((v.currentTime - 0.01) * (raw.fps || 15)); i = Math.max(0, Math.min(fr.length - 1, i));
       const f = fr[i]; if (!f.lm) return;
       const s = Math.min(c.width / raw.w, c.height / raw.h), ox = (c.width - raw.w * s) / 2, oy = (c.height - raw.h * s) / 2;
-      drawSkel(cx, f.lm, p => ({ x: ox + p.x * s, y: oy + p.y * s }), 3 * devicePixelRatio);
+      const map = p => ({ x: ox + p.x * s, y: oy + p.y * s });
+      drawSkel(cx, f.lm, map, 3 * devicePixelRatio);
+      const trail = k === 'fro' ? fr.slice(Math.max(0, i - 20), i + 1).map(x => x.lm) : null;
+      annotate(cx, f.lm, map, d.test, k, d.result.views[k].side, 0.85 * devicePixelRatio, trail);
     };
     let raf = 0; const loop = () => { draw(); if (!v.paused && !v.ended) raf = requestAnimationFrame(loop); };
     v.addEventListener('play', () => { cancelAnimationFrame(raf); loop(); });
@@ -362,8 +464,12 @@ async function runAnalysis() {
       const cl = S.clients.find(x => x.id === d.clientId) || {};
       const res = fn(raw.frames, { protocol: d.protocol, speed: d.speed, incline: d.incline, slow: d.slow || 1, height: cl.height || 0 });
       const kf = res.key != null ? raw.frames[res.key] : null;
+      const lbl = lab + (d.test === 'sts' ? ' · alzata' : d.test === 'run' ? ' · appoggio' : ' · punto più basso');
+      const rep = (res.reps || []).find(r => r.start <= res.key && r.end >= res.key);
+      let img = '';
+      if (kf && kf.lm) { const t = txt(); if (t) t.textContent = `${lab}: preparo l'immagine…`; try { img = await keyImage(raw, res.key, d.test, k, res.side || '', lbl, rep); } catch (e) { console.warn(e); } }
       views[k] = { metrics: res.metrics.map(m => Object.assign({}, m, { per: m.per.map(x => fin(x) ? Math.round(x * 100) / 100 : null) })), notes: res.notes, side: res.side || '', nreps: res.reps.length, key: res.key,
-        thumb: kf && kf.lm ? thumbOf(kf.lm, lab + (d.test === 'sts' ? ' · alzata' : d.test === 'run' ? ' · appoggio' : ' · punto più basso')) : '' };
+        thumb: img || (kf && kf.lm ? thumbOf(kf.lm, lbl) : '') };
     }
     d.result = { id: uid(), clientId: d.clientId, test: d.test, date: d.date, protocol: d.test === 'sts' ? d.protocol : '', speed: d.test === 'run' ? d.speed : null, incline: d.test === 'run' ? d.incline : null, slow: d.test === 'run' ? d.slow || 1 : null, views, created: new Date().toISOString() };
   } catch (e) { console.error(e); d.error = e.message || String(e); }
@@ -445,7 +551,7 @@ async function startLive(k) {
   const d = S.draft; live0k = k;
   S.view = 'live'; render();
   const frameEl = document.getElementById('lframe');
-  live = { k, frames: [], rec: false, t0: 0, stop: false, count: 0, lastCount: 0 };
+  live = { k, frames: [], imgs: [], rec: false, t0: 0, stop: false, count: 0, lastCount: 0 };
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Questo browser non permette l\'uso della fotocamera.');
     live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: S.facing || 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
@@ -471,7 +577,11 @@ async function startLive(k) {
       const W = v.videoWidth, H = v.videoHeight;
       const lm = live.lmRaw ? live.lmRaw.map(p => ({ x: p.x * W, y: p.y * H, v: p.visibility == null ? 1 : p.visibility })) : null;
       live.W = W; live.H = H;
-      if (live.rec) live.frames.push({ t: now - live.t0, lm });
+      if (live.rec) {
+        live.frames.push({ t: now - live.t0, lm });
+        // una foto piccola ogni 2 fotogrammi, per l'immagine chiave dopo l'analisi
+        if (live.frames.length % 2 === 1) { try { const q = Math.min(1, 480 / Math.max(W, H)); live.snap = live.snap || document.createElement('canvas'); live.snap.width = Math.round(W * q); live.snap.height = Math.round(H * q); live.snap.getContext('2d').drawImage(v, 0, 0, live.snap.width, live.snap.height); live.imgs.push({ t: now - live.t0, src: live.snap.toDataURL('image/jpeg', 0.7) }); } catch (e) { } }
+      }
       drawLive(lm, W, H, now);
     }
     requestAnimationFrame(loop);
@@ -505,12 +615,12 @@ function drawLive(lm, W, H, now) {
 }
 function liveToggle() {
   const b = document.getElementById('lrecb');
-  if (!live.rec) { live.frames = []; live.count = 0; live.t0 = performance.now() / 1000; live.rec = true; live.pose.reset(); b.textContent = 'Stop'; b.className = 'pri'; return; }
+  if (!live.rec) { live.frames = []; live.imgs = []; live.count = 0; live.t0 = performance.now() / 1000; live.rec = true; live.pose.reset(); b.textContent = 'Stop'; b.className = 'pri'; return; }
   live.rec = false;
   const d = S.draft, k = live.k, frames = live.frames;
   if (frames.length < 20) { toast('Registrazione troppo breve.'); b.textContent = 'Avvia test'; b.className = 'acc'; return; }
   const dur = frames[frames.length - 1].t;
-  d.liveRaw = d.liveRaw || {}; d.liveRaw[k] = { frames, w: live.W, h: live.H, url: null, dur, fps: frames.length / Math.max(0.1, dur), live: true };
+  d.liveRaw = d.liveRaw || {}; d.liveRaw[k] = { frames, imgs: live.imgs, w: live.W, h: live.H, url: null, dur, fps: frames.length / Math.max(0.1, dur), live: true };
   d.files[k] = { name: 'registrazione live' }; d.result = null; d.error = null; d.hint = '';
   stopLive(false).then(() => {
     S.view = 'test';

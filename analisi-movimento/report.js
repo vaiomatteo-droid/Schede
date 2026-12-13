@@ -154,7 +154,19 @@
     }
 
     if (d.prev) {
-      y += 3; need(40); heading('Rispetto al ' + shortDate(d.prev.date), C.ink);
+      y += 3; need(90); heading('Rispetto al ' + shortDate(d.prev.date), C.ink);
+      // foto prima/dopo, stessa fase del movimento
+      const pairs = ['lat', 'fro'].filter(k => d.prev.views && d.prev.views[k] && d.prev.views[k].thumb && d.session.views[k] && d.session.views[k].thumb);
+      if (pairs.length) {
+        const n = pairs.length * 2, gap = 4, iw = Math.min(pairs.length === 1 ? 62 : 44, (CW - gap * (n - 1)) / n), ih = iw * 1.25;
+        need(ih + 10); let x = M;
+        pairs.forEach(k => [[d.prev, shortDate(d.prev.date)], [d.session, shortDate(d.session.date)]].forEach(([ss, lab], j) => {
+          try { doc.addImage(ss.views[k].thumb, 'JPEG', x, y - 2, iw, ih); } catch (e) { }
+          font(8.5, j ? 'bold' : 'normal'); color(j ? C.ink : C.mute); text((k === 'lat' ? 'Laterale' : 'Frontale') + ' - ' + lab, x, y + ih + 2.5);
+          x += iw + gap;
+        }));
+        y += ih + 9;
+      }
       const pm = []; for (const v of Object.values(d.prev.views || {})) for (const m of v.metrics || []) pm.push(m);
       const rows = all.map(m => { const p = pm.find(x => x.k === m.k); if (!p) return null; const r = MA.compare(p, m); return { m, p, r }; }).filter(Boolean);
       const shown = rows.filter(x => x.r.st !== 'info').concat(rows.filter(x => x.r.st === 'info' && x.m.dir !== 'none')).slice(0, 10);
