@@ -1,0 +1,399 @@
+/* Motore di analisi del movimento – funzioni pure, senza DOM.
+   frames: [{t, lm:[{x,y,v}x33] | null}] con x,y in pixel. */
+(function (root) {
+  'use strict';
+  const SIDE = {
+    l: { s: 11, e: 13, w: 15, h: 23, k: 25, a: 27, he: 29, f: 31 },
+    r: { s: 12, e: 14, w: 16, h: 24, k: 26, a: 28, he: 30, f: 32 }
+  };
+  const deg = r => r * 180 / Math.PI;
+  const fin = v => typeof v === 'number' && isFinite(v);
+  function ang3(a, b, c) {
+    const x1 = a.x - b.x, y1 = a.y - b.y, x2 = c.x - b.x, y2 = c.y - b.y;
+    const d = Math.hypot(x1, y1) * Math.hypot(x2, y2);
+    if (!d) return NaN;
+    return deg(Math.acos(Math.max(-1, Math.min(1, (x1 * x2 + y1 * y2) / d))));
+  }
+  // angolo del segmento a->b rispetto alla verticale (0 = verticale, b sopra a)
+  const vert = (a, b) => deg(Math.atan2(Math.abs(b.x - a.x), a.y - b.y));
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, v: Math.min(a.v, b.v) });
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  function fill(arr) {
+    const out = arr.slice(); let last = -1;
+    for (let i = 0; i < out.length; i++) {
+      if (fin(out[i])) {
+        if (last === -1) for (let j = 0; j < i; j++) out[j] = out[i];
+        else for (let j = last + 1; j < i; j++) out[j] = out[last] + (out[i] - out[last]) * (j - last) / (i - last);
+        last = i;
+      }
+    }
+    if (last >= 0) for (let j = last + 1; j < out.length; j++) out[j] = out[last];
+    return out;
+  }
+  function smooth(arr, k) {
+    k = k == null ? 2 : k;
+    return arr.map((_, i) => {
+      let s = 0, n = 0;
+      for (let j = i - k; j <= i + k; j++) if (j >= 0 && j < arr.length && fin(arr[j])) { s += arr[j]; n++; }
+      return n ? s / n : NaN;
+    });
+  }
+  const clean = a => smooth(fill(a), 2);
+  function pct(arr, p) {
+    const a = arr.filter(fin).sort((x, y) => x - y);
+    if (!a.length) return NaN;
+    const i = (a.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
+    return a[lo] + (a[hi] - a[lo]) * (i - lo);
+  }
+  const mean = a => { a = a.filter(fin); return a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN; };
+  const sdev = a => { a = a.filter(fin); if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); };
+  const maxIn = (arr, a, b) => { let m = -Infinity, mi = a; for (let i = a; i <= b; i++) if (fin(arr[i]) && arr[i] > m) { m = arr[i]; mi = i; } return { v: m, i: mi }; };
+  const minIn = (arr, a, b) => { let m = Infinity, mi = a; for (let i = a; i <= b; i++) if (fin(arr[i]) && arr[i] < m) { m = arr[i]; mi = i; } return { v: m, i: mi }; };
+
+  // Rilevazione ripetizioni: sig più alto = più "dentro" il movimento
+  function findReps(sigRaw, t, minRange, minDur) {
+    const s = clean(sigRaw);
+    const p10 = pct(s, 0.1), p95 = pct(s, 0.95), r = p95 - p10;
+    if (!(r >= minRange)) return [];
+    const hi = p10 + 0.55 * r, lo = p10 + 0.2 * r;
+    const out = []; let inRep = false, st = 0, pk = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (!inRep) {
+        if (s[i] > hi) { inRep = true; pk = i; let j = i; while (j > 0 && s[j] > lo) j--; st = j; }
+      } else {
+        if (s[i] > s[pk]) pk = i;
+        if (s[i] < lo) { out.push({ start: st, peak: pk, end: i }); inRep = false; }
+      }
+    }
+    if (inRep) out.push({ start: st, peak: pk, end: s.length - 1, open: true });
+    return out.filter(x => t[x.peak] - t[x.start] >= (minDur || 0.25));
+  }
+  function series(frames, fn) { return frames.map(f => { if (!f.lm) return NaN; try { const v = fn(f.lm); return fin(v) ? v : NaN; } catch (e) { return NaN; } }); }
+  function pickSide(frames) {
+    let l = 0, r = 0;
+    for (const f of frames) if (f.lm) { for (const i of [11, 23, 25, 27]) l += f.lm[i].v || 0; for (const i of [12, 24, 26, 28]) r += f.lm[i].v || 0; }
+    return l >= r ? 'l' : 'r';
+  }
+  const detected = frames => frames.filter(f => f.lm).length;
+  const legLenSide = (frames, S) => pct(series(frames, m => dist(m[S.h], m[S.k]) + dist(m[S.k], m[S.a])), 0.9);
+  const legLenBoth = frames => pct(series(frames, m => (dist(m[23], m[27]) + dist(m[24], m[28])) / 2), 0.9);
+  const sideName = s => s === 'l' ? 'sinistro' : 'destro';
+  const sideShort = s => s === 'l' ? 'sx' : 'dx';
+  const dirName = s => s === 'l' ? 'sinistra' : 'destra';
+  function M(k, label, u, per, extra) { return Object.assign({ k, label, u, v: mean(per), sd: sdev(per), per }, extra || {}); }
+  // direzione verso il lato del soggetto (usa la posizione delle caviglie/anche, non lo specchio dell'immagine)
+  function towardSide(dx, m) { const lr = m[23].x - m[24].x; return (dx * lr) > 0 ? 'l' : 'r'; }
+
+  /* -------- SQUAT LATERALE -------- */
+  function squatLateral(frames) {
+    const side = pickSide(frames), S = SIDE[side], t = frames.map(f => f.t);
+    const knee = clean(series(frames, m => 180 - ang3(m[S.h], m[S.k], m[S.a])));
+    const hip = clean(series(frames, m => 180 - ang3(m[S.s], m[S.h], m[S.k])));
+    const trunk = clean(series(frames, m => vert(m[S.h], m[S.s])));
+    const tib = clean(series(frames, m => vert(m[S.a], m[S.k])));
+    const heel = clean(series(frames, m => m[S.he].y));
+    const hipY = clean(series(frames, m => m[S.h].y)), kneeY = clean(series(frames, m => m[S.k].y));
+    const L = legLenSide(frames, S);
+    const reps = findReps(knee, t, 25, 0.3);
+    const notes = [];
+    if (!reps.length) return { view: 'lat', side, reps: [], metrics: [], notes: ['Nessuna ripetizione riconosciuta: controlla che il corpo sia tutto inquadrato e di lato.'], key: null };
+    const standIdx = []; knee.forEach((v, i) => { if (v < pct(knee, 0.1) + 5) standIdx.push(i); });
+    const heelBase = pct(standIdx.map(i => heel[i]), 0.5);
+    const per = reps.map(r => {
+      const p = r.peak;
+      const lift = maxIn(heel.map(y => (heelBase - y) / L * 100), r.start, r.end).v;
+      return { knee: knee[p], hip: hip[p], trunk: trunk[p], tib: tib[p], tt: Math.abs(trunk[p] - tib[p]), below: hipY[p] >= kneeY[p] - 0.02 * L,
+        down: t[p] - t[r.start], up: t[r.end] - t[p], heel: Math.max(0, lift) };
+    });
+    const g = k => per.map(x => x[k]);
+    const metrics = [
+      M('sq_knee', 'Flessione del ginocchio al fondo', '°', g('knee'), { dir: 'up', mdc: 5 }),
+      M('sq_hip', "Flessione dell'anca al fondo", '°', g('hip'), { dir: 'up', mdc: 5 }),
+      M('sq_trunk', 'Inclinazione del tronco al fondo', '°', g('trunk'), { dir: 'down', mdc: 5 }),
+      M('sq_tibia', 'Inclinazione della tibia (avanzamento ginocchio)', '°', g('tib'), { dir: 'none', mdc: 5 }),
+      M('sq_tt', 'Differenza tronco–tibia', '°', g('tt'), { dir: 'down', mdc: 5 }),
+      M('sq_heel', 'Sollevamento del tallone', '% gamba', g('heel'), { dir: 'down', mdc: 2 }),
+      M('sq_down', 'Durata discesa', 's', g('down'), { dir: 'none', mdc: 0.3, dec: 1 }),
+      M('sq_up', 'Durata risalita', 's', g('up'), { dir: 'none', mdc: 0.3, dec: 1 })
+    ];
+    const nBelow = per.filter(x => x.below).length;
+    notes.push(`Lato ripreso: ${sideName(side)}. Ripetizioni riconosciute: ${reps.length}. Anca sotto il ginocchio in ${nBelow} su ${reps.length}.`);
+    const deep = reps.reduce((a, r) => knee[r.peak] > knee[a.peak] ? r : a, reps[0]);
+    return { view: 'lat', side, reps, metrics, notes, key: deep.peak, label: { joint: S.k, val: knee[deep.peak] } };
+  }
+
+  /* -------- calcoli frontali comuni -------- */
+  function valgus(m, s) {
+    const S = SIDE[s], o = SIDE[s === 'l' ? 'r' : 'l'];
+    const h = m[S.h], k = m[S.k], a = m[S.a];
+    if (Math.abs(a.y - h.y) < 1) return NaN;
+    const lineX = h.x + (a.x - h.x) * (k.y - h.y) / (a.y - h.y);
+    const medialDir = Math.sign(m[o.h].x - h.x) || 1;
+    const off = (k.x - lineX) * medialDir;
+    return (180 - ang3(h, k, a)) * (off >= 0 ? 1 : -1); // + = valgo (ginocchio verso l'interno)
+  }
+  const pelvisTilt = m => deg(Math.atan2(Math.abs(m[23].y - m[24].y), Math.abs(m[23].x - m[24].x)));
+  const lowHip = m => m[23].y > m[24].y ? 'l' : 'r';
+  function trunkLat(m) { const hm = mid(m[23], m[24]), sm = mid(m[11], m[12]); return vert(hm, sm); }
+  function trunkLatSide(m) { const hm = mid(m[23], m[24]), sm = mid(m[11], m[12]); return towardSide(sm.x - hm.x, m); }
+
+  /* -------- SQUAT FRONTALE -------- */
+  function squatFrontal(frames) {
+    const t = frames.map(f => f.t), L = legLenBoth(frames);
+    const hy = series(frames, m => mid(m[23], m[24]).y);
+    const base = pct(hy, 0.1);
+    const sig = hy.map(y => (y - base) / L);
+    const reps = findReps(sig, t, 0.08, 0.3);
+    if (!reps.length) return { view: 'fro', reps: [], metrics: [], notes: ['Nessuna ripetizione riconosciuta nella ripresa frontale.'], key: null };
+    const vl = clean(series(frames, m => valgus(m, 'l'))), vr = clean(series(frames, m => valgus(m, 'r')));
+    const per = reps.map(r => {
+      const p = r.peak, m = frames[p].lm || frames.find(f => f.lm).lm;
+      const hm = mid(m[23], m[24]), am = mid(m[27], m[28]), stance = Math.max(1, Math.abs(m[27].x - m[28].x));
+      const dx = hm.x - am.x;
+      return {
+        vl: maxIn(vl, r.start, r.end).v, vr: maxIn(vr, r.start, r.end).v,
+        shift: Math.abs(dx) / stance * 100, shiftSide: towardSide(dx, m),
+        pelvis: pelvisTilt(m), low: lowHip(m), tl: trunkLat(m), tlSide: trunkLatSide(m),
+        kar: Math.abs(m[25].x - m[26].x) / stance
+      };
+    });
+    const g = k => per.map(x => x[k]);
+    const vL = mean(g('vl')), vR = mean(g('vr'));
+    const maj = (k) => { const c = { l: 0, r: 0 }; per.forEach(x => c[x[k]]++); return c.l >= c.r ? 'l' : 'r'; };
+    const metrics = [
+      M('sqf_vr', 'Valgo ginocchio destro (max)', '°', g('vr'), { dir: 'down', mdc: 5, side: 'r' }),
+      M('sqf_vl', 'Valgo ginocchio sinistro (max)', '°', g('vl'), { dir: 'down', mdc: 5, side: 'l' }),
+      M('sqf_vasym', 'Differenza di valgo dx/sx', '°', per.map(x => Math.abs(x.vl - x.vr)), { dir: 'down', mdc: 5, asym: true }),
+      M('sqf_shift', 'Spostamento laterale del bacino', '% base', g('shift'), { dir: 'down', mdc: 5, asym: true, sideTxt: 'verso ' + dirName(maj('shiftSide')) }),
+      M('sqf_pelvis', 'Inclinazione del bacino al fondo', '°', g('pelvis'), { dir: 'down', mdc: 2, sideTxt: 'più basso a ' + sideShort(maj('low')) }),
+      M('sqf_trunk', 'Inclinazione laterale del tronco', '°', g('tl'), { dir: 'down', mdc: 2, sideTxt: 'verso ' + dirName(maj('tlSide')) }),
+      M('sqf_kar', 'Distanza ginocchia / distanza caviglie', '', g('kar'), { dir: 'up', mdc: 0.05, dec: 2 })
+    ];
+    const notes = [`Ripetizioni riconosciute: ${reps.length}. Valgo medio: dx ${Math.round(vR)}°, sx ${Math.round(vL)}° (valori negativi = ginocchio verso l'esterno).`];
+    const deep = reps.reduce((a, r) => sig[r.peak] > sig[a.peak] ? r : a, reps[0]);
+    return { view: 'fro', reps, metrics, notes, key: deep.peak };
+  }
+
+  /* -------- SIT TO STAND -------- */
+  function sitToStand(frames, opt) {
+    const side = pickSide(frames), S = SIDE[side], t = frames.map(f => f.t);
+    const L = legLenSide(frames, S);
+    const hy = series(frames, m => m[S.h].y);
+    const top = pct(hy, 0.9);
+    const sig = hy.map(y => (top - y) / L);
+    const reps = findReps(sig, t, 0.1, 0.3);
+    const knee = clean(series(frames, m => 180 - ang3(m[S.h], m[S.k], m[S.a])));
+    const trunk = clean(series(frames, m => vert(m[S.h], m[S.s])));
+    const wristLow = series(frames, m => { const sh = m[S.s].y, hp = m[S.h].y; return m[S.w].v > 0.4 && m[S.w].y > sh + 0.6 * (hp - sh) ? 1 : 0; });
+    if (!reps.length) return { view: 'lat', side, reps: [], metrics: [], notes: ['Nessuna alzata riconosciuta: il video deve iniziare con la persona seduta, ripresa di lato.'], key: null };
+    const t0 = t[reps[0].start];
+    const per = reps.map(r => {
+      const wl = wristLow.slice(r.start, r.peak + 1).filter(x => x === 1).length / Math.max(1, r.peak - r.start + 1);
+      return { rise: t[r.peak] - t[r.start], trunk: maxIn(trunk, r.start, r.peak).v, kext: minIn(knee, Math.max(r.start, r.peak - 3), Math.min(r.end, r.peak + 3)).v, hands: wl > 0.3 ? 1 : 0, tpk: t[r.peak] - t0 };
+    });
+    const g = k => per.map(x => x[k]);
+    const metrics = [], notes = [`Lato ripreso: ${sideName(side)}. Alzate riconosciute: ${reps.length}.`];
+    if ((opt && opt.protocol) === '30s') {
+      const n = per.filter(x => x.tpk <= 30).length;
+      metrics.push(Object.assign(M('sts_n30', 'Alzate in 30 secondi', '', [n], { dir: 'up', mdc: 2, dec: 0, norm: 'n30' })));
+      if (t[t.length - 1] - t0 < 29) notes.push('Attenzione: il video dura meno di 30 secondi dall\'inizio della prima alzata.');
+    } else {
+      if (reps.length >= 5) metrics.push(M('sts_t5', 'Tempo per 5 alzate', 's', [per[4].tpk], { dir: 'down', mdc: 3.6, dec: 1, norm: 't5' }));
+      else notes.push('Meno di 5 alzate riconosciute: tempo delle 5 alzate non calcolato.');
+    }
+    const n = per.length, k2 = Math.min(2, Math.floor(n / 2));
+    const first = k2 ? mean(g('rise').slice(0, k2)) : NaN, last = k2 ? mean(g('rise').slice(n - k2)) : NaN;
+    metrics.push(
+      M('sts_rise', 'Durata media della fase di alzata', 's', g('rise'), { dir: 'down', mdc: 0.2, dec: 2 }),
+      M('sts_trunk', 'Flessione max del tronco in alzata', '°', g('trunk'), { dir: 'none', mdc: 5 }),
+      M('sts_kext', 'Ginocchio in piedi (0 = esteso)', '°', g('kext'), { dir: 'down', mdc: 5 }),
+      M('sts_hands', 'Alzate con possibile uso delle mani', '', [g('hands').reduce((a, b) => a + b, 0)], { dir: 'down', mdc: 1, dec: 0 })
+    );
+    if (n >= 4) metrics.push(M('sts_fat', 'Rallentamento ultime vs prime alzate', '%', [(last - first) / first * 100], { dir: 'down', mdc: 10 }));
+    const key = reps[0].start + Math.round((reps[0].peak - reps[0].start) / 2);
+    return { view: 'lat', side, reps, metrics, notes, key };
+  }
+
+  /* -------- AFFONDO -------- */
+  function lungeCommon(frames) {
+    const t = frames.map(f => f.t), L = legLenBoth(frames);
+    const hy = series(frames, m => mid(m[23], m[24]).y);
+    const base = pct(hy, 0.1);
+    const reps = findReps(hy.map(y => (y - base) / L), t, 0.07, 0.3);
+    const lky = clean(series(frames, m => m[25].y)), rky = clean(series(frames, m => m[26].y));
+    reps.forEach(r => { const dl = lky[r.peak] - lky[r.start], dr = rky[r.peak] - rky[r.start]; r.front = dl > dr ? 'r' : 'l'; r.depth = (hy[r.peak] - base) / L; });
+    return { t, L, reps, base, hy };
+  }
+  function bySide(per, key) { const o = { l: [], r: [] }; per.forEach(x => { if (fin(x[key])) o[x.front].push(x[key]); }); return o; }
+  function lungeFrontal(frames) {
+    const { reps } = lungeCommon(frames);
+    if (!reps.length) return { view: 'fro', reps: [], metrics: [], notes: ['Nessun affondo riconosciuto nella ripresa frontale.'], key: null };
+    const vl = clean(series(frames, m => valgus(m, 'l'))), vr = clean(series(frames, m => valgus(m, 'r')));
+    const hx = clean(series(frames, m => mid(m[23], m[24]).x)), pw = pct(series(frames, m => dist(m[23], m[24])), 0.5);
+    const per = reps.map(r => { const m = frames[r.peak].lm || frames.find(f => f.lm).lm; return { front: r.front, valg: maxIn(r.front === 'l' ? vl : vr, r.start, r.end).v, pelvis: pelvisTilt(m), tl: trunkLat(m), sway: (maxIn(hx, r.start, r.end).v - minIn(hx, r.start, r.end).v) / pw * 100 }; });
+    const metrics = [];
+    [['valg', 'Valgo ginocchio anteriore', '°', 5], ['pelvis', 'Inclinazione del bacino', '°', 2], ['tl', 'Inclinazione laterale del tronco', '°', 2], ['sway', 'Oscillazione laterale del bacino', '% bacino', 10]].forEach(([k, lab, u, mdc]) => {
+      const s = bySide(per, k);
+      ['r', 'l'].forEach(sd => { if (s[sd].length) metrics.push(M('luf_' + k + '_' + sd, `${lab} – ${sd === 'r' ? 'destra' : 'sinistra'} avanti`, u, s[sd], { dir: 'down', mdc, side: sd, pair: 'luf_' + k })); });
+      if (s.l.length && s.r.length) metrics.push(M('luf_' + k + '_asym', `${lab} – differenza dx/sx`, u, [Math.abs(mean(s.l) - mean(s.r))], { dir: 'down', mdc, asym: true, pair: 'luf_' + k }));
+    });
+    const nl = per.filter(x => x.front === 'l').length, nr = per.length - nl;
+    const notes = [`Affondi riconosciuti: ${per.length} (destra avanti: ${nr}, sinistra avanti: ${nl}).`];
+    if (!nl || !nr) notes.push('Per le asimmetrie servono affondi con entrambe le gambe avanti nello stesso video.');
+    return { view: 'fro', reps, metrics, notes, key: reps[0].peak };
+  }
+  function lungeLateral(frames) {
+    const { reps } = lungeCommon(frames);
+    if (!reps.length) return { view: 'lat', reps: [], metrics: [], notes: ['Nessun affondo riconosciuto nella ripresa laterale.'], key: null };
+    const kf = s => clean(series(frames, m => 180 - ang3(m[SIDE[s].h], m[SIDE[s].k], m[SIDE[s].a])));
+    const kl = kf('l'), kr = kf('r');
+    const trunk = clean(series(frames, m => vert(mid(m[23], m[24]), mid(m[11], m[12]))));
+    const tl = clean(series(frames, m => vert(m[27], m[25]))), tr = clean(series(frames, m => vert(m[28], m[26])));
+    const per = reps.map(r => { const p = r.peak, f = r.front; return { front: f, knee: (f === 'l' ? kl : kr)[p], back: (f === 'l' ? kr : kl)[p], trunk: trunk[p], tib: (f === 'l' ? tl : tr)[p], depth: r.depth * 100 }; });
+    const metrics = [];
+    [['knee', 'Flessione ginocchio anteriore', '°', 5, 'up'], ['back', 'Flessione ginocchio posteriore', '°', 5, 'up'], ['depth', 'Profondità (discesa del bacino)', '% gamba', 3, 'up'], ['trunk', 'Inclinazione in avanti del tronco', '°', 5, 'down'], ['tib', 'Inclinazione tibia anteriore', '°', 5, 'none']].forEach(([k, lab, u, mdc, dir]) => {
+      const s = bySide(per, k);
+      ['r', 'l'].forEach(sd => { if (s[sd].length) metrics.push(M('lul_' + k + '_' + sd, `${lab} – ${sd === 'r' ? 'destra' : 'sinistra'} avanti`, u, s[sd], { dir, mdc, side: sd, pair: 'lul_' + k })); });
+      if ((k === 'knee' || k === 'depth') && s.l.length && s.r.length) {
+        const a = mean(s.l), b = mean(s.r);
+        metrics.push(M('lul_' + k + '_lsi', `${lab} – simmetria (minore/maggiore)`, '%', [Math.min(a, b) / Math.max(a, b) * 100], { dir: 'up', mdc: 5, asym: true, pair: 'lul_' + k, weak: a < b ? 'l' : 'r' }));
+      }
+    });
+    const nl = per.filter(x => x.front === 'l').length;
+    const notes = [`Affondi riconosciuti: ${per.length} (destra avanti: ${per.length - nl}, sinistra avanti: ${nl}). La gamba lontana dalla camera è stimata con meno precisione.`];
+    return { view: 'lat', reps, metrics, notes, key: reps[0].peak };
+  }
+
+
+  /* -------- CORSA SU TAPIS ROULANT (laterale) -------- */
+  function runLateral(frames, opt) {
+    opt = opt || {};
+    const slow = opt.slow || 1, t = frames.map(f => f.t / slow), near = pickSide(frames), far = near === 'l' ? 'r' : 'l';
+    const L = legLenSide(frames, SIDE[near]);
+    const det = frames.filter(f => f.lm);
+    if (det.length < 10) return { view: 'lat', reps: [], metrics: [], notes: ['Persona non riconosciuta.'], key: null };
+    // direzione di corsa: punta del piede davanti al tallone
+    const dir = Math.sign(mean(det.map(f => f.lm[SIDE[near].f].x - f.lm[SIDE[near].he].x))) || 1;
+    const hm = clean(series(frames, m => mid(m[23], m[24]).y));
+    const hmx = series(frames, m => mid(m[23], m[24]).x);
+    const trunkS = clean(series(frames, m => { const h = mid(m[23], m[24]), s = mid(m[11], m[12]); return deg(Math.atan2((s.x - h.x) * dir, h.y - s.y)); }));
+    function contacts(sd) {
+      const S = SIDE[sd];
+      const fy = fill(series(frames, m => (m[S.he].y + m[S.f].y) / 2));
+      const g = pct(fy, 0.95), thr = 0.025 * L, out = [];
+      let st = -1;
+      for (let i = 0; i <= fy.length; i++) {
+        const c = i < fy.length && fy[i] > g - thr;
+        if (c && st < 0) st = i;
+        if (!c && st >= 0) { const dur = t[i - 1] - t[st] + (t[1] - t[0]); if (i - st >= 2 && dur < 0.6 && st > 0 && i < fy.length) out.push({ ic: st, to: i - 1, ct: dur }); st = -1; }
+      }
+      return out;
+    }
+    const per = { l: [], r: [] }, strides = { l: [], r: [] };
+    for (const sd of ['l', 'r']) {
+      const S = SIDE[sd], cs = contacts(sd);
+      const kf = clean(series(frames, m => 180 - ang3(m[S.h], m[S.k], m[S.a])));
+      cs.forEach((c, j) => {
+        const m = frames[c.ic].lm; if (!m) return;
+        const a = m[S.a], k = m[S.k];
+        per[sd].push({
+          ct: c.ct * 1000,
+          over: (a.x - hmx[c.ic]) * dir / L * 100,
+          tib: deg(Math.atan2((a.x - k.x) * dir, a.y - k.y)),
+          kic: kf[c.ic], kmax: maxIn(kf, c.ic, c.to).v,
+          rear: m[S.he].y - m[S.f].y > 0.015 * L ? 1 : 0, ic: c.ic
+        });
+        if (j > 0) strides[sd].push(t[c.ic] - t[cs[j - 1].ic]);
+      });
+    }
+    const notes = [];
+    if (per[near].length < 3) return { view: 'lat', reps: [], metrics: [], notes: ['Meno di 3 appoggi riconosciuti: controlla che i piedi siano sempre visibili e che il video sia a velocità costante.'], key: null };
+    // oscillazione verticale: escursione del bacino tra appoggi successivi della gamba vicina
+    const osc = per[near].slice(1).map((x, j) => { const a = per[near][j].ic, b = x.ic; return maxIn(hm, a, b).v - minIn(hm, a, b).v; }).map(v => v / L * 100);
+    const strideAll = [...strides.l, ...strides.r].filter(v => v > 0.4 && v < 1.6);
+    const cad = strideAll.length ? 120 / pct(strideAll, 0.5) : NaN;
+    const legCm = opt.height ? opt.height * 0.48 : 0;
+    const metrics = [
+      M('run_cad', 'Cadenza', 'passi/min', [cad], { dir: 'none', mdc: 3, dec: 0 }),
+      legCm ? M('run_osc', 'Oscillazione verticale del bacino (circa)', 'cm', osc.map(v => v * legCm / 100), { dir: 'down', mdc: 1, dec: 1, ref: 'run_osc_cm' })
+            : M('run_osc', 'Oscillazione verticale del bacino', '% gamba', osc, { dir: 'down', mdc: 1.5, dec: 1 }),
+      M('run_trunk', 'Inclinazione in avanti del tronco', '°', [mean(trunkS)], { dir: 'none', mdc: 3 })
+    ];
+    const add = (k, lab, u, mdc, dir, dec) => {
+      ['r', 'l'].forEach(sd => { const v = per[sd].map(x => x[k]); if (v.length >= 2) metrics.push(M('run_' + k + '_' + sd, `${lab} – ${sd === 'r' ? 'destro' : 'sinistro'}`, u, v, { dir, mdc, side: sd, pair: 'run_' + k, dec })); });
+    };
+    add('ct', 'Tempo di contatto', 'ms', 15, 'none', 0);
+    add('over', 'Piede davanti al bacino all\'appoggio', '% gamba', 3, 'down', 0);
+    add('tib', 'Inclinazione tibia all\'appoggio', '°', 4, 'down', 0);
+    add('kic', 'Flessione ginocchio all\'appoggio', '°', 5, 'none', 0);
+    add('kmax', 'Flessione ginocchio max in appoggio', '°', 5, 'none', 0);
+    const both = per.l.length >= 2 && per.r.length >= 2;
+    if (both) {
+      const a = mean(per.l.map(x => x.ct)), b = mean(per.r.map(x => x.ct));
+      metrics.push(M('run_ct_asym', 'Differenza tempo di contatto dx/sx', '%', [Math.abs(a - b) / ((a + b) / 2) * 100], { dir: 'down', mdc: 3, asym: true, pair: 'run_ct' }));
+      metrics.push(M('run_kmax_asym', 'Differenza flessione max ginocchio dx/sx', '°', [Math.abs(mean(per.l.map(x => x.kmax)) - mean(per.r.map(x => x.kmax)))], { dir: 'down', mdc: 5, asym: true, pair: 'run_kmax' }));
+    } else notes.push('Appoggi della gamba lontana non riconosciuti abbastanza: confronto destra/sinistra non disponibile.');
+    const allP = [...per.l, ...per.r], rear = allP.filter(x => x.rear).length;
+    notes.unshift(`Lato vicino alla camera: ${sideName(near)} (più preciso); appoggi riconosciuti: destro ${per.r.length}, sinistro ${per.l.length}. Appoggio di tallone in ${Math.round(rear / allP.length * 100)}% dei passi.`);
+    notes.push('Il tempo di contatto è una stima (circa ±20–30 ms a 60 fotogrammi al secondo): usalo soprattutto per confronti nel tempo e tra destra e sinistra.');
+    if (opt.speed) notes.push(`Velocità del tapis roulant: ${opt.speed} km/h${opt.incline ? ', pendenza ' + opt.incline + '%' : ''}. Confronta solo sessioni alla stessa velocità.`);
+    const kp = per[near][Math.floor(per[near].length / 2)];
+    return { view: 'lat', side: near, reps: allP, metrics, notes, key: kp.ic };
+  }
+
+  /* -------- Riferimenti di massima (modificabili) -------- */
+  const REF = {
+    sq_knee: { t: 'min', ok: 100, warn: 80 }, sq_hip: { t: 'min', ok: 90, warn: 70 }, sq_trunk: { t: 'max', ok: 45, warn: 55 },
+    sq_tt: { t: 'max', ok: 15, warn: 25 }, sq_heel: { t: 'max', ok: 3, warn: 6 },
+    sqf_vr: { t: 'max', ok: 10, warn: 15 }, sqf_vl: { t: 'max', ok: 10, warn: 15 }, sqf_vasym: { t: 'max', ok: 5, warn: 10 },
+    sqf_shift: { t: 'max', ok: 10, warn: 20 }, sqf_pelvis: { t: 'max', ok: 3, warn: 6 }, sqf_trunk: { t: 'max', ok: 3, warn: 6 }, sqf_kar: { t: 'min', ok: 0.9, warn: 0.75 },
+    sts_trunk: { t: 'max', ok: 55, warn: 65 }, sts_kext: { t: 'max', ok: 15, warn: 25 }, sts_hands: { t: 'max', ok: 0, warn: 1 }, sts_fat: { t: 'max', ok: 20, warn: 35 },
+    luf_valg: { t: 'max', ok: 10, warn: 15 }, luf_valg_asym: { t: 'max', ok: 5, warn: 10 }, luf_pelvis: { t: 'max', ok: 4, warn: 7 }, luf_pelvis_asym: { t: 'max', ok: 3, warn: 5 },
+    luf_tl: { t: 'max', ok: 5, warn: 8 }, luf_tl_asym: { t: 'max', ok: 3, warn: 5 }, luf_sway: { t: 'max', ok: 30, warn: 50 }, luf_sway_asym: { t: 'max', ok: 15, warn: 25 },
+    run_osc: { t: 'max', ok: 12, warn: 15 }, run_osc_cm: { t: 'max', ok: 10, warn: 12 }, run_over: { t: 'max', ok: 15, warn: 25 }, run_tib: { t: 'max', ok: 10, warn: 15 },
+    run_kic: { t: 'min', ok: 10, warn: 5 }, run_kmax: { t: 'min', ok: 35, warn: 28 }, run_trunk: { t: 'max', ok: 15, warn: 20 }, run_ct_asym: { t: 'max', ok: 4, warn: 8 }, run_kmax_asym: { t: 'max', ok: 5, warn: 8 },
+    lul_knee: { t: 'min', ok: 80, warn: 65 }, lul_knee_lsi: { t: 'min', ok: 90, warn: 80 }, lul_depth_lsi: { t: 'min', ok: 90, warn: 80 }, lul_trunk: { t: 'max', ok: 20, warn: 30 }
+  };
+  // 5xSTS: Bohannon 2006 (oltre = peggio della media); >15 s associato a cadute ricorrenti (Buatois 2008)
+  const T5 = [[60, 69, 11.4], [70, 79, 12.6], [80, 89, 14.8]];
+  // 30s chair stand: Rikli & Jones, range medio per età e sesso
+  const N30 = { M: [[60, 14, 19], [65, 12, 18], [70, 12, 17], [75, 11, 17], [80, 10, 15], [85, 8, 14], [90, 7, 12]], F: [[60, 12, 17], [65, 11, 16], [70, 10, 15], [75, 10, 15], [80, 9, 14], [85, 8, 13], [90, 4, 11]] };
+  function refFor(m, refs) { refs = refs || REF; return (m.ref && refs[m.ref]) || refs[m.k] || (m.pair && !m.asym ? refs[m.pair] : null) || (m.asym && m.pair ? refs[m.pair + '_asym'] : null) || null; }
+  function evaluate(m, refs, ctx) {
+    const v = m.v; ctx = ctx || {};
+    if (!fin(v)) return { st: 'info', txt: '—' };
+    if (m.norm === 't5') {
+      const a = ctx.age, row = fin(a) && T5.find(r => a >= r[0] && a <= r[1]);
+      if (!row) return { st: v > 15 ? 'bad' : 'info', txt: fin(a) && a >= 90 ? '>15 s: rischio cadute' : 'norme solo 60–89 anni' };
+      return { st: v <= row[2] ? 'ok' : v <= 15 ? 'warn' : 'bad', txt: `≤${row[2]} s (${row[0]}–${row[1]} anni)` };
+    }
+    if (m.norm === 'n30') {
+      const tab = N30[ctx.sex === 'F' ? 'F' : 'M'], a = ctx.age;
+      if (!fin(a) || a < 60 || !ctx.sex) return { st: 'info', txt: 'norme 60–94 anni, serve sesso' };
+      let row = tab[0]; tab.forEach(r => { if (a >= r[0]) row = r; });
+      return { st: v < row[1] ? 'bad' : 'ok', txt: `${row[1]}–${row[2]} (${ctx.sex === 'F' ? 'donne' : 'uomini'} ${row[0]}+)` };
+    }
+    const r = refFor(m, refs);
+    if (!r) return { st: 'info', txt: '' };
+    const dec = m.dec != null ? m.dec : 0;
+    if (r.t === 'min') return { st: v >= r.ok ? 'ok' : v >= r.warn ? 'warn' : 'bad', txt: '≥ ' + r.ok.toFixed(dec) };
+    return { st: v <= r.ok ? 'ok' : v <= r.warn ? 'warn' : 'bad', txt: '≤ ' + r.ok.toFixed(dec) };
+  }
+  // Confronto tra due sessioni
+  function compare(a, b) {
+    if (!fin(a.v) || !fin(b.v)) return { d: NaN, out: '—', st: 'info' };
+    const d = b.v - a.v, mdc = a.mdc || 0;
+    if (Math.abs(d) < mdc) return { d, out: 'Invariato', st: 'info' };
+    if (a.dir === 'none') return { d, out: 'Cambiato', st: 'info' };
+    const better = a.dir === 'up' ? d > 0 : d < 0;
+    return { d, out: better ? 'Migliorato' : 'Peggiorato', st: better ? 'ok' : 'bad' };
+  }
+  const TESTS = {
+    squat: { name: 'Squat', views: [['lat', 'Ripresa laterale', squatLateral], ['fro', 'Ripresa frontale', squatFrontal]] },
+    sts: { name: 'Sit-to-stand', views: [['lat', 'Ripresa laterale', sitToStand]] },
+    lunge: { name: 'Affondo', views: [['fro', 'Ripresa frontale', lungeFrontal], ['lat', 'Ripresa laterale', lungeLateral]] },
+    run: { name: 'Corsa su tapis roulant', views: [['lat', 'Ripresa laterale', runLateral]], fps: 60, maxDur: 12 }
+  };
+  const api = { SIDE, TESTS, REF, T5, N30, ang3, vert, valgus, findReps, evaluate, compare, refFor, mean, squatLateral, squatFrontal, sitToStand, lungeFrontal, lungeLateral, runLateral, detected };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MA = api;
+})(this);
