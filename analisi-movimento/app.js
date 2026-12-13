@@ -30,14 +30,14 @@ const Store = {
           if (!st.refsV) { const old = { sqf_pelvis: [3, 6], sqf_trunk: [3, 6], luf_pelvis: [4, 7], luf_pelvis_asym: [3, 5] }; for (const k in old) { const r = st.refs[k]; if (r && r.ok === old[k][0] && r.warn === old[k][1]) delete st.refs[k]; } }
           for (const k in st.refs) if (S.refs[k]) Object.assign(S.refs[k], st.refs[k]);
         }
-        S.lastBackup = st.lastBackup || null;
+        S.lastBackup = st.lastBackup || null; S.prof = st.prof || '';
       }
     } catch (e) { console.warn('IndexedDB non disponibile', e); this.db = null; }
     try { if (navigator.storage && navigator.storage.persist) S.persisted = await navigator.storage.persist(); } catch (e) { }
   },
   put(kind, obj) { if (!this.db) return Promise.reject(new Error('archivio non disponibile')); return this.tx(kind === 's' ? 'sessions' : 'clients', st => st.put(obj)); },
   del(kind, id) { if (!this.db) return Promise.reject(new Error('archivio non disponibile')); return this.tx(kind === 's' ? 'sessions' : 'clients', st => st.delete(id)); },
-  saveSettings() { if (!this.db) return Promise.resolve(); return this.tx('settings', st => st.put({ id: 'settings', refs: S.refs, refsV: 2, lastBackup: S.lastBackup || null })); }
+  saveSettings() { if (!this.db) return Promise.resolve(); return this.tx('settings', st => st.put({ id: 'settings', refs: S.refs, refsV: 2, lastBackup: S.lastBackup || null, prof: S.prof || '' })); }
 };
 function toast(msg) { const t = document.createElement('div'); t.className = 'banner'; t.textContent = msg; t.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:9;max-width:600px;margin:auto'; document.body.appendChild(t); setTimeout(() => t.remove(), 4000); }
 async function safe(fn, msg) { try { await fn(); } catch (e) { console.error(e); toast(msg || 'Salvataggio non riuscito, riprova.'); } }
@@ -246,7 +246,44 @@ function vSession() {
   const c = S.clients.find(x => x.id === s.clientId) || { name: '' };
   return `<div class="bar"><h1>${esc(MA.TESTS[s.test].name)} · ${fmtDate(s.date)}</h1><button data-act="back">Indietro</button></div>
   <p class="mute">${esc(c.name)}${s.protocol === '30s' ? ' · protocollo 30 secondi' : s.test === 'sts' ? ' · protocollo 5 alzate' : ''}${s.speed ? ' · ' + esc(s.speed) + ' km/h' + (s.incline ? ', pendenza ' + esc(s.incline) + '%' : '') : ''}${s.note ? ' · ' + esc(s.note) : ''}</p>
-  ${resultsHtml(s, false)}<p><button data-act="dels" data-id="${esc(s.id)}">Elimina sessione</button></p>`;
+  ${reportCard(s)}${resultsHtml(s, false)}<p><button data-act="dels" data-id="${esc(s.id)}">Elimina sessione</button></p>`;
+}
+function prevSession(s) {
+  const same = S.sessions.filter(x => x.id !== s.id && x.clientId === s.clientId && x.test === s.test && (x.date + x.created) < (s.date + s.created)
+    && (s.test !== 'run' || (x.speed === s.speed && (x.incline || 0) === (s.incline || 0))) && (s.test !== 'sts' || x.protocol === s.protocol));
+  return same.sort((a, b) => (b.date + b.created).localeCompare(a.date + a.created))[0] || null;
+}
+function reportCard(s) {
+  const prev = prevSession(s), canShare = !!(navigator.share && navigator.canShare);
+  return `<div class="card"><h2 style="font-size:20px;margin-bottom:6px">Report per il cliente</h2>
+  <p class="mute" style="margin-top:0">PDF da consegnare, in linguaggio semplice: punti di forza, aspetti su cui lavorare, i numeri con le zone colorate${prev ? ' e il confronto con il ' + fmtDate(prev.date) : ''}.</p>
+  <label for="rep-note">Indicazioni per il cliente (facoltative: esercizi, consigli, prossimo controllo)</label>
+  <textarea id="rep-note" rows="5" placeholder="es. Esercizi per le prossime 3 settimane: ...">${esc(s.reportNote || '')}</textarea>
+  ${prev ? `<label style="display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink);font-size:15px"><input type="checkbox" id="rep-cmp" class="sel" checked> Includi il confronto con il ${fmtDate(prev.date)}</label>` : ''}
+  ${S.prof ? '' : `<div style="margin-top:10px"><label for="rep-prof">Il tuo nome sul report (lo chiede solo la prima volta)</label><input id="rep-prof" placeholder="es. Matteo, chinesiologo · Palestra …"></div>`}
+  <div class="bar" style="margin:12px 0 0"><button class="pri" data-act="pdf" data-id="${esc(s.id)}">Scarica PDF</button>${canShare ? `<button class="acc" data-act="pdfshare" data-id="${esc(s.id)}">Invia (WhatsApp, email…)</button>` : ''}</div></div>`;
+}
+async function makePdf(id, share) {
+  const s = S.sessions.find(x => x.id === id); if (!s) return;
+  const c = S.clients.find(x => x.id === s.clientId) || { name: '' };
+  const note = (document.getElementById('rep-note') || {}).value || '';
+  const pf = document.getElementById('rep-prof'); if (pf && pf.value.trim()) { S.prof = pf.value.trim(); await safe(() => Store.saveSettings()); }
+  if (note !== (s.reportNote || '')) { s.reportNote = note; await safe(() => Store.put('s', s)); }
+  const cmp = document.getElementById('rep-cmp'), prev = (!cmp || cmp.checked) ? prevSession(s) : null;
+  try {
+    if (!window.jspdf) await loadScript('vendor/jspdf.umd.min.js');
+    const doc = Report.build(window.jspdf.jsPDF, { MA, refs: S.refs, ctx: ctxFor(s), session: s, prev, client: c, testName: MA.TESTS[s.test].name, note, prof: S.prof || '', today: today() });
+    const name = ('Valutazione ' + MA.TESTS[s.test].name + ' ' + c.name + ' ' + s.date).replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim() + '.pdf';
+    const blob = doc.output('blob');
+    if (share) {
+      const f = new File([blob], name, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+      toast('Invio diretto non disponibile: scarico il PDF.');
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast('PDF scaricato: lo trovi nei Download.');
+  } catch (e) { console.error(e); toast('Non sono riuscito a creare il PDF.'); }
 }
 function vCompare() {
   const [a, b] = S.cmp.map(id => S.sessions.find(s => s.id === id)).sort((x, y) => x.date.localeCompare(y.date));
@@ -284,6 +321,7 @@ function vRefs() {
   <p class="mute">Sit-to-stand: 5 alzate confrontate con Bohannon 2006 (oltre 11,4 s a 60–69 anni, 12,6 s a 70–79, 14,8 s a 80–89 = sotto la media; oltre 15 s associato a cadute ricorrenti). 30 secondi confrontato con le fasce di Rikli e Jones per età e sesso.</p>
   <div class="card scroll" style="padding:4px 12px"><table><thead><tr><th>Parametro</th><th>Regola</th><th>Nella norma</th><th>Da osservare fino a</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="bar" style="margin:12px 0"><button class="pri" data-act="saverefs">Salva riferimenti</button><button data-act="resetrefs">Ripristina valori iniziali</button></div></div>
+  <div class="card"><label for="f-prof">Nome sul report PDF</label><div class="bar" style="margin:6px 0 0"><input id="f-prof" style="flex:1;min-width:200px" value="${esc(S.prof || '')}" placeholder="es. Matteo, chinesiologo · Palestra …"><button data-act="saveprof">Salva</button></div></div>
   <div class="card"><h3 style="font-size:18px;margin-bottom:8px">Backup dei dati</h3><p class="mute" style="margin-top:0">I dati restano solo su questo telefono: scarica un backup ogni tanto e conservalo (Drive, email, computer). ${S.lastBackup ? 'Ultimo backup: ' + fmtDate(S.lastBackup.slice(0, 10)) + '.' : 'Nessun backup ancora.'}</p>
   <div class="bar"><button class="pri" data-act="dlbk">Scarica backup</button><label><input type="file" accept=".json,application/json" data-act="bkfile" hidden><span class="lbtn">Ripristina da file</span></label></div>
   <details><summary>Importa da testo (es. dalla versione su Claude)</summary><textarea id="bk" rows="4" placeholder="Incolla qui il testo del backup"></textarea><div class="bar" style="margin-top:8px"><button data-act="importbk">Importa</button></div></details></div>
@@ -532,6 +570,9 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'resetrefs') { S.refs = JSON.parse(JSON.stringify(MA.REF)); render(); toast('Valori iniziali ripristinati: tocca Salva per renderli definitivi.'); }
   else if (a === 'dlbk') downloadBackup();
+  else if (a === 'pdf') makePdf(id, false);
+  else if (a === 'pdfshare') makePdf(id, true);
+  else if (a === 'saveprof') { S.prof = document.getElementById('f-prof').value.trim(); await safe(() => Store.saveSettings()); toast('Nome sul report salvato.'); }
   else if (a === 'importbk') importBackup(document.getElementById('bk').value);
   else if (a === 'live') startLive(el.dataset.k);
   else if (a === 'lrec') liveToggle();
