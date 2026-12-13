@@ -1,5 +1,5 @@
 // Service worker: l'app funziona anche senza rete. Cambia VERSION a ogni aggiornamento.
-const VERSION = 'am-2026-12-13e';
+const VERSION = 'am-2026-12-13f';
 const CORE = ['./', 'index.html', 'app.js', 'analysis.js', 'report.js', 'vendor/jspdf.umd.min.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const MODEL = ['pose.js', 'pose_landmark_full.tflite', 'pose_solution_packed_assets.data', 'pose_solution_packed_assets_loader.js',
   'pose_solution_simd_wasm_bin.js', 'pose_solution_simd_wasm_bin.wasm', 'pose_solution_wasm_bin.js', 'pose_solution_wasm_bin.wasm', 'pose_web.binarypb'].map(f => 'mediapipe/' + f);

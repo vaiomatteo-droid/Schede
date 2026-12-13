@@ -86,7 +86,9 @@ async function readVideo(file, onProg, opt) {
 
 /* ---------------- Disegno scheletro ---------------- */
 // Solo dalle spalle ai piedi: braccia e testa non servono a nessuna misura e fanno solo rumore
-const BONES = [[11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 29], [29, 31], [28, 30], [30, 32]];
+// piede: solo la pianta (tallone-punta) nelle riprese laterali, niente piede in quelle frontali
+const BONES = [[11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [29, 31], [30, 32]];
+const FOOT = new Set([29, 30, 31, 32]);
 const LEFT = new Set([11, 23, 25, 27, 29, 31]);
 // mode: { only: 'l'|'r' } disegna un solo lato (riprese laterali: il lato lontano è stimato male); { faint: 'l'|'r' } lo attenua
 function drawSkel(cx, lm, map, lw, mode) {
@@ -96,6 +98,7 @@ function drawSkel(cx, lm, map, lw, mode) {
   for (const [a, b] of BONES) {
     const cross = (a === 11 && b === 12) || (a === 23 && b === 24);
     if (mode.only && (cross || sideOf(a) !== mode.only)) continue;
+    if (mode.noFoot && FOOT.has(a)) continue;
     cx.strokeStyle = cross ? '#ffffff' : LEFT.has(a) ? '#ff4f00' : '#4fc3f7';
     cx.globalAlpha = (mode.faint && !cross && sideOf(a) === mode.faint) || Math.min(lm[a].v, lm[b].v) < 0.4 ? 0.3 : 1;
     const p = P(a), q = P(b); cx.beginPath(); cx.moveTo(p.x, p.y); cx.lineTo(q.x, q.y); cx.stroke();
@@ -111,7 +114,7 @@ function drawSkel(cx, lm, map, lw, mode) {
 // quale lato mostrare: nelle riprese laterali di squat e sit-to-stand solo quello vicino alla camera,
 // nella corsa quello lontano attenuato, nell'affondo entrambi (servono gamba avanti e gamba dietro)
 function skelMode(test, k, side, lm) {
-  if (k !== 'lat') return {};
+  if (k !== 'lat') return { noFoot: true };
   const near = side || (lm && ((lm[23].v + lm[25].v + lm[27].v) >= (lm[24].v + lm[26].v + lm[28].v) ? 'l' : 'r'));
   if (!near) return {};
   if (test === 'squat' || test === 'sts') return { only: near };
