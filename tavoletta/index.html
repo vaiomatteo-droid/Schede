@@ -75,11 +75,15 @@ ol.steps{padding-left:20px;margin:6px 0}ol.steps li{margin:4px 0;color:var(--mut
 .phone canvas{display:block;margin:14px auto;background:#0b1524;border-radius:50%}
 .bigval{font-size:2.4rem;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
 details summary{cursor:pointer;color:var(--acc);margin:6px 0}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+#modal .mbox{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:20px;max-width:460px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#modal p{margin:0 0 16px;font-size:1.05rem;white-space:pre-line}
 @media (max-width:820px){header{padding:6px}header nav button{padding:6px 8px;font-size:.85rem}.pill{font-size:.75rem;padding:4px 8px}main{flex-direction:column}#panel{width:100%;max-height:45%;border-right:0;border-bottom:1px solid var(--line)}#stageWrap{min-height:55%}.histgrid{grid-template-columns:1fr}}
 @media print{header,#panel,#stageWrap,button,.noprint{display:none!important}html,body{background:#fff;color:#000;height:auto}#tablet,main{display:block;height:auto}#history{display:block!important;overflow:visible}.card{background:#fff;border:1px solid #bbb;break-inside:avoid}.hint,th,.kv span:nth-child(odd){color:#444}h3{color:#000}.histgrid{display:block}.better{color:#060}.worse{color:#a00}}
 </style>
 </head>
 <body>
+<div id="modal" class="hidden"><div class="mbox"><p id="mText"></p><div class="row"><button id="mNo">Annulla</button><button id="mOk" class="pri">OK</button></div></div></div>
 
 <!-- ================= SCELTA RUOLO ================= -->
 <div id="role" class="screen">
@@ -257,6 +261,13 @@ const pad=n=>String(n).padStart(2,'0');
 const dayKey=iso=>{const z=new Date(iso);return z.getFullYear()+'-'+pad(z.getMonth()+1)+'-'+pad(z.getDate())};
 const dayIt=k=>{const [y,m,d]=k.split('-');return d+'/'+m+'/'+y};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// finestre di messaggio dentro la pagina (gli alert del browser si possono bloccare per sbaglio)
+let mResolve=null;
+function modal(msg,withCancel){return new Promise(res=>{if(mResolve)mResolve(false);mResolve=res;$('#mText').textContent=msg;$('#mNo').classList.toggle('hidden',!withCancel);$('#modal').classList.remove('hidden');$('#mOk').focus()})}
+function closeModal(v){$('#modal').classList.add('hidden');const r=mResolve;mResolve=null;if(r)r(v)}
+$('#mOk').onclick=()=>closeModal(true);$('#mNo').onclick=()=>closeModal(false);
+const notify=m=>modal(m,false),ask=m=>modal(m,true);
+const NOSIG='Il tablet non riceve dati dal sensore.\n\n• Sul telefono la pagina del sensore deve restare aperta e in primo piano, con lo schermo acceso (se usi il telefono per altro, per esempio una foto, i dati si fermano).\n• Controlla il collegamento nella scheda 🔗 Collegamento.\n• Per provare senza telefono attiva la demo.';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 // opzioni del server di collegamento (?ph=host:porta solo per prove locali)
 function peerOpts(){const o={debug:0};const ph=URLP.get('ph');if(ph){const[h,p]=ph.split(':');Object.assign(o,{host:h,port:+p||9000,path:'/',secure:false})}return o}
@@ -311,7 +322,7 @@ async function dbInit(){
   DB.all.sort((a,b)=>a.date<b.date?-1:1);
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 }
-function dbPut(t){if(DB.db){try{DB.db.transaction('tests','readwrite').objectStore('tests').put(t)}catch(e){alert('Salvataggio non riuscito: esporta un backup.')}}else if(!store(LS_TESTS,DB.all))alert('Memoria piena: esporta un backup.')}
+function dbPut(t){if(DB.db){try{DB.db.transaction('tests','readwrite').objectStore('tests').put(t)}catch(e){notify('Salvataggio non riuscito: esporta un backup.')}}else if(!store(LS_TESTS,DB.all))notify('Memoria piena: esporta un backup.')}
 const getTests=()=>DB.all;
 function addTest(t){DB.all.push(t);dbPut(t)}
 function updTest(t){dbPut(t)}
@@ -346,7 +357,8 @@ function initSensor(autoCode){
     conn.on('open',()=>{st('✓ Collegato allo schermo '+code+'. Ora fissa il telefono sulla tavoletta.',true);if(navigator.vibrate)navigator.vibrate(150)});
     conn.on('data',d=>{if(d&&d.p!=null)try{conn.send({q:d.p})}catch(e){}});
     conn.on('close',()=>{st('Collegamento chiuso. Riprovo…');schedule()});
-    conn.on('error',()=>schedule());
+    conn.on('error',e=>{if(e&&e.type==='negotiation-failed')st('✗ Collegamento diretto non riuscito. Metti telefono e tablet sulla stessa Wi‑Fi, oppure attiva l\'hotspot del telefono e collegaci il tablet. Riprovo…');schedule()});
+    conn.on('iceStateChanged',x=>{if(x==='disconnected')st('Segnale instabile, attendo…')});
     setTimeout(()=>{if(conn&&!conn.open)st('Il collegamento non parte. Prova a collegare il tablet all\'hotspot di questo telefono e riprova.')},12000);
   }
   function schedule(){clearTimeout(retry);retry=setTimeout(()=>{if(!conn||!conn.open)connect()},3000)}
@@ -361,6 +373,7 @@ function initSensor(autoCode){
     connect();
   }
   $('#sGo').onclick=go;
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&started&&(!conn||!conn.open)){st('Riprendo il collegamento…');connect()}});
   if(autoCode)go();
 }
 
@@ -375,15 +388,15 @@ function initAudio(){
   $$('#aBoard button').forEach(b=>{b.classList.toggle('on',b.dataset.v===board);b.onclick=()=>{board=b.dataset.v;$$('#aBoard button').forEach(z=>z.classList.toggle('on',z===b));save()}});
   $('#aZone').oninput=e=>{zone=+e.target.value;$('#aZoneV').textContent=f(zone,1)};
   $('#aStart').onclick=async()=>{
-    const a=audioCtx();if(!a){alert('Audio non disponibile');return}
+    const a=audioCtx();if(!a){notify('Audio non disponibile');return}
     osc=a.createOscillator();gain=a.createGain();pan=a.createStereoPanner?a.createStereoPanner():null;osc.type='triangle';gain.gain.value=0;
     if(pan)osc.connect(gain).connect(pan).connect(a.destination);else osc.connect(gain).connect(a.destination);osc.start();
     await startOrientation((t,u)=>{ub.push(u);if(ub.length>20)ub.shift();[x,y]=calc.tilt(u);if(board==='basc')y=0;tick(t)});
-    keepAwake();setTimeout(()=>{if(!ub.length)alert('Il telefono non manda dati dai sensori. Usa Chrome e apri la pagina dal sito (https).')},2500);
+    keepAwake();setTimeout(()=>{if(!ub.length)notify('Il telefono non manda dati dai sensori. Usa Chrome e apri la pagina dal sito (https).')},2500);
     $('#aStart').classList.add('hidden');$('#aBody').classList.remove('hidden');
   };
   $('#aZero').onclick=()=>{if(!ub.length)return;calc.setRef(avgU());save();beep(990,.1)};
-  $('#aRight').onclick=()=>{if(!ub.length)return;if(calc.setDir(avgU(),0)){save();beep(990,.1)}else alert('Inclina di più la tavoletta a destra e tienila mentre premi.')};
+  $('#aRight').onclick=()=>{if(!ub.length)return;if(calc.setDir(avgU(),0)){save();beep(990,.1)}else notify('Inclina di più la tavoletta a destra e tienila mentre premi.')};
   let lastT=0;
   function tick(t){
     const d=board==='basc'?Math.abs(x):Math.hypot(x,y),ex=d-zone,a=actx;
@@ -471,6 +484,7 @@ function startHost(){
   peer.on('connection',c=>{if(conn&&conn!==c)try{conn.close()}catch(x){};conn=c;
     c.on('open',()=>{S.connOpen=true;$('#tNet').textContent='✓ Telefono collegato';beep(990,.12);updatePill()});
     c.on('data',onPacket);
+    c.on('iceStateChanged',st=>{if(st==='failed')$('#tNet').textContent='✗ Collegamento diretto non riuscito: metti telefono e tablet sulla stessa Wi‑Fi, oppure collega il tablet all\'hotspot del telefono.';else if(st==='disconnected')$('#tNet').textContent='Segnale del telefono instabile…'});
     c.on('close',()=>{if(conn===c){S.connOpen=false;S.rtt=null;$('#tNet').textContent='Telefono scollegato: in attesa…';updatePill()}})});
 }
 function drawQR(){const el=$('#qr');if(!/^https?:/.test(location.protocol)){el.innerHTML='';return}
@@ -479,7 +493,7 @@ function drawQR(){const el=$('#qr');if(!/^https?:/.test(location.protocol)){el.i
 function setView(v){
   if(v===view)return;
   if(G&&v!=='games')stopGame();
-  if(TT&&v!=='test'){if(!confirm('C\'è una prova in corso: annullarla?'))return;cancelTest()}
+  if(TT&&v!=='test'){ask('C\'è una prova in corso: annullarla?').then(ok=>{if(ok){cancelTest();setView(v)}});return}
   view=v;$$('header nav button').forEach(b=>b.classList.toggle('on',b.dataset.view===v));
   $$('#panel section').forEach(s=>s.classList.toggle('hidden',s.dataset.panel!==v));
   const hist=v==='hist';$('#history').classList.toggle('hidden',!hist);$('#panel').classList.toggle('hidden',hist);$('#stageWrap').classList.toggle('hidden',hist);
@@ -609,12 +623,12 @@ function initGamesUI(){
   $('#gFocus').onclick=()=>{document.body.classList.add('focus');$('#exitFocus').classList.remove('hidden');try{document.documentElement.requestFullscreen()}catch(e){}setTimeout(resize,200)};
   $('#exitFocus').onclick=()=>{document.body.classList.remove('focus');$('#exitFocus').classList.add('hidden');try{document.exitFullscreen()}catch(e){}setTimeout(resize,200)};
 }
-function startGame(){if(!live())return alert('Nessun dato dal sensore: collega il telefono o attiva la demo.');audioCtx();
+function startGame(){if(!live())return notify(NOSIG);audioCtx();
   const def=GAMES[selGame];G={id:selGame,def,level:gLevel,dur:gDur,basc:CFG.board==='basc',phase:'count',t0:performance.now(),t:0,lb:4};def.init(G);stageMode='game'}
 function stopGame(){G=null;stageMode='preview'}
 function updateGame(dt,n){const now=performance.now();
   if(G.phase==='count'){const left=3-(now-G.t0)/1000,s=Math.ceil(left);if(s<G.lb&&s>0){beep(660,.12);G.lb=s}if(left<=0){G.phase='run';G.tS=now;beep(1046,.35)}}
-  else if(G.phase==='run'){G.t=(now-G.tS)/1000;if(live())G.def.update(G,dt,n);if(G.t>=G.dur){G.t=G.dur;G.phase='end';
+  else if(G.phase==='run'){if(!live()){G.tS+=dt*1000;return}G.t=(now-G.tS)/1000;G.def.update(G,dt,n);if(G.t>=G.dur){G.t=G.dur;G.phase='end';
     G.score=G.def.result(G);const pos=$('#gPos').value,B=load(LS_BEST,{}),k=bestKey(G.id)+(G.id==='bersaglio'&&pos!=='c'?'|'+pos:'');G.record=G.score>0&&(B[k]==null||G.score>B[k]);if(G.record){B[k]=G.score;store(LS_BEST,B)}renderBest();
     beep(880,.15);setTimeout(()=>beep(1175,.15),170);setTimeout(()=>beep(1568,.35),340)}}}
 function drawGame(g,n){
@@ -622,7 +636,7 @@ function drawGame(g,n){
   G.def.draw(G,ctx,g,n);
   const frac=G.t/G.dur;ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(0,0,g.w,8);ctx.fillStyle='#3fb6ff';ctx.fillRect(0,0,g.w*(1-frac),8);
   text(ctx,Math.ceil(G.dur-G.t)+' s',20,34,26,G.id==='sciatore'?'#263238':'#e8eef7','left');
-  if(!live()&&G.phase==='run')text(ctx,'⚠ segnale perso',g.cx,60,24,'#ff6b6b');
+  if(!live()&&G.phase==='run'){ctx.fillStyle='rgba(8,16,30,.75)';ctx.fillRect(0,0,g.w,g.h);text(ctx,'⏸ In pausa: il sensore non manda dati',g.cx,g.cy-20,30,'#f5b942');text(ctx,'Riapri la pagina del sensore sul telefono: il gioco riparte da solo',g.cx,g.cy+24,18,'#9fb2cc','center','400')}
   if(G.phase==='end'){ctx.fillStyle='rgba(8,16,30,.82)';ctx.fillRect(0,0,g.w,g.h);text(ctx,G.record?'🏆 NUOVO RECORD!':'Bravo!',g.cx,g.cy-90,44,G.record?'#ffd740':'#e8eef7');
     text(ctx,G.score+' '+G.def.unit,g.cx,g.cy,64);text(ctx,'Premi ▶ Gioca per riprovare',g.cx,g.cy+80,22,'#9fb2cc','center','400')}}
 
@@ -643,8 +657,8 @@ function initTestUI(){
 function runUI(on){$('#tForm').classList.toggle('hidden',on);$('#tRun').classList.toggle('hidden',!on);$$('header nav button').forEach(b=>b.disabled=on);if(on)$('#tRes').innerHTML=''}
 function startTest(){if(!SERIES)SERIES={n:1,k:0,rest:60};
   // dentro una serie le impostazioni restano quelle della prima prova
-  if(!SERIES.cfg){const client=$('#tClient').value.trim();if(!client)return alert('Inserisci il cliente.');SERIES.cfg={client,cond:$('#tCond').value,dur:+$('#tDur').value,fb:$('#tFb').checked,A:+$('#tLosA').value}}
-  if(!live())return alert('Nessun dato dal sensore: collega il telefono (o attiva la demo per provare).');audioCtx();
+  if(!SERIES.cfg){const client=$('#tClient').value.trim();if(!client)return notify('Inserisci il cliente.');SERIES.cfg={client,cond:$('#tCond').value,dur:+$('#tDur').value,fb:$('#tFb').checked,A:+$('#tLosA').value}}
+  if(!live())return notify(NOSIG);audioCtx();
   REST=null;SERIES.k++;
   const{client,cond}=SERIES.cfg,los=isLos(cond);
   TT={client,cond,los,dur:los?0:SERIES.cfg.dur,fb:los?true:SERIES.cfg.fb,board:CFG.board,phase:'prep',prep:5,t0:performance.now(),lb:9,losses:[],samples:[],el:0,demo:S.demo||undefined};
@@ -655,7 +669,7 @@ function cancelTest(){TT=null;SERIES=null;REST=null;runUI(false);stageMode=lastR
 function updateTest(dt){const now=performance.now();
   if(TT.phase==='prep'){const left=TT.prep-(now-TT.t0)/1000,s=Math.ceil(left);if(s<TT.lb&&s<=3&&s>0){beep(660,.12);TT.lb=s}if(left<=0){TT.phase='rec';TT.tR=now;TT.samples=[];beep(1046,.5)}return}
   if(TT.phase!=='rec')return;
-  TT.el=(now-TT.tR)/1000;if(!live()){alert('Segnale del sensore perso: prova annullata.');cancelTest();return}
+  TT.el=(now-TT.tR)/1000;if(!S.demo&&now-S.last>3000){cancelTest();notify('Il sensore ha smesso di mandare dati per più di 3 secondi: prova annullata (non salvata).\n\nSul telefono la pagina del sensore deve restare aperta, in primo piano e con lo schermo acceso.');return}
   if(TT.los){losStep(dt);return}
   if(TT.el>=TT.dur)endTest(false)}
 /* test dinamico: raggiungi 8 bersagli e torna al centro */
@@ -752,7 +766,7 @@ function renderResult(r){
   $('#tRes').innerHTML=h;
   if($('#rNext'))$('#rNext').onclick=startTest;
   if($('#rAgain'))$('#rAgain').onclick=()=>{SERIES={n:+$('#tN').value,k:0,rest:+$('#tRest').value};startTest()};
-  $('#rDel').onclick=()=>{if(!confirm('Eliminare questa prova?'))return;delTest(r.id);lastResult=null;REST=null;SERIES=null;stageMode='preview';$('#tRes').innerHTML='';refreshClients()};
+  $('#rDel').onclick=()=>ask('Eliminare questa prova?').then(ok=>{if(!ok)return;delTest(r.id);lastResult=null;REST=null;SERIES=null;stageMode='preview';$('#tRes').innerHTML='';refreshClients()});
 }
 function drawRest(g){const left=Math.max(0,(REST.end-performance.now())/1000),el=$('#restLeft');
   const txt=left>0?Math.floor(Math.ceil(left)/60)+':'+pad(Math.ceil(left)%60):'pronti!';if(el)el.textContent=txt;
@@ -812,7 +826,7 @@ function spark(ss,key,label){const pts=ss.map(s=>s[key]).filter(v=>v!=null);if(p
   return'<svg viewBox="0 0 '+W+' '+Hh+'" style="width:100%;height:70px"><polyline fill="none" stroke="#3fb6ff" stroke-width="2.5" points="'+v.map((x,i)=>x==null?'':X(i)+','+Y(x)).join(' ')+'"/>'+v.map((x,i)=>x==null?'':'<circle cx="'+X(i)+'" cy="'+Y(x)+'" r="4" fill="#3fb6ff"/>').join('')+'<text x="'+(W-4)+'" y="12" fill="#5f7896" font-size="11" text-anchor="end">'+label+'</text></svg>'}
 function bindHist(){
   const sel=$('#hSel');if(sel)sel.onchange=e=>{hClient=e.target.value;renderHistory()};
-  $$('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Eliminare definitivamente questa prova?')){delTest(b.dataset.del);renderHistory()}});
+  $$('[data-del]').forEach(b=>b.onclick=()=>ask('Eliminare definitivamente questa prova?').then(ok=>{if(ok){delTest(b.dataset.del);renderHistory()}}));
   $$('[data-ex]').forEach(b=>b.onclick=()=>{const t=getTests().find(x=>x.id===b.dataset.ex);if(!t)return;t.ex=!t.ex;updTest(t);renderHistory()});
   $$('[data-show]').forEach(b=>b.onclick=()=>{const t=getTests().find(x=>x.id===b.dataset.show);if(!t)return;lastResult=t;REST=null;SERIES=null;setView('test');stageMode='result';renderResult(t)});
   $('#hPrint').onclick=()=>window.print();
@@ -823,7 +837,7 @@ function bindHist(){
     download('test_equilibrio_'+dayKey(new Date().toISOString())+'.csv','﻿'+rows.map(r=>r.map(c=>/[;"\n]/.test(String(c))?'"'+String(c).replace(/"/g,'""')+'"':c).join(';')).join('\n'),'text/csv')};
   $('#hBak').onclick=()=>{download('backup_tavoletta_'+dayKey(new Date().toISOString())+'.json',JSON.stringify({v:2,tests:getTests(),best:load(LS_BEST,{}),cfg:CFG}),'application/json');localStorage.setItem(LS_BAK,String(Date.now()));setTimeout(renderHistory,300)};
   $('#hImp').onclick=()=>$('#hFile').click();
-  $('#hFile').onchange=e=>{const fl=e.target.files[0];if(!fl)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result),ids=new Set(getTests().map(t=>t.id));const add=(d.tests||[]).filter(t=>t&&t.id&&!ids.has(t.id));add.forEach(addTest);DB.all.sort((a,b)=>a.date<b.date?-1:1);if(d.best)store(LS_BEST,Object.assign(load(LS_BEST,{}),d.best));alert('Importate '+add.length+' prove.');renderHistory()}catch(x){alert('File non valido.')}};rd.readAsText(fl)};
+  $('#hFile').onchange=e=>{const fl=e.target.files[0];if(!fl)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result),ids=new Set(getTests().map(t=>t.id));const add=(d.tests||[]).filter(t=>t&&t.id&&!ids.has(t.id));add.forEach(addTest);DB.all.sort((a,b)=>a.date<b.date?-1:1);if(d.best)store(LS_BEST,Object.assign(load(LS_BEST,{}),d.best));notify('Importate '+add.length+' prove.');renderHistory()}catch(x){notify('File non valido.')}};rd.readAsText(fl)};
 }
 function download(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 
