@@ -1,0 +1,18 @@
+{
+  "name": "Plank Check — Analisi Allineamento",
+  "short_name": "Plank Check",
+  "description": "Valutazione dell'allineamento nel plank con la fotocamera del telefono.",
+  "id": "./plank-check.html",
+  "start_url": "./plank-check.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0f12",
+  "theme_color": "#0b0f12",
+  "lang": "it",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

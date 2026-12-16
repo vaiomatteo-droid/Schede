@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<title>Plank Check — Analisi Allineamento</title>
+<!-- Installazione come app (PWA) -->
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="theme-color" content="#0b0f12" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Plank Check" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0b0f12;
+    --panel: #141a1f;
+    --panel-2: #1b232a;
+    --border: #2a343c;
+    --text: #edf1f4;
+    --text-muted: #8996a3;
+    --good: #39d98a;
+    --good-dim: rgba(57, 217, 138, 0.14);
+    --bad: #ff5a5f;
+    --bad-dim: rgba(255, 90, 95, 0.14);
+    --warn: #ffb648;
+    --radius-lg: 16px;
+    --radius-md: 12px;
+    --radius-sm: 8px;
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  button {
+    font-family: inherit;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--warn);
+    outline-offset: 2px;
+  }
+
+  .app {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding-top: env(safe-area-inset-top);
+  }
+
+  /* ---------- Header ---------- */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 16px 8px;
+  }
+
+  .brand .eyebrow {
+    display: block;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+
+  .brand h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.1s ease;
+  }
+  .icon-btn:active { transform: scale(0.94); }
+  .icon-btn:hover { background: var(--panel-2); }
+  .icon-btn svg { width: 22px; height: 22px; }
+
+  /* ---------- Layout ---------- */
+  main {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 0 16px 24px;
+  }
+
+  .col-panels {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  @media (min-width: 860px) {
+    main {
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 20px;
+      padding: 0 24px 28px;
+    }
+    .col-video { flex: 1 1 60%; min-width: 0; }
+    .col-panels { flex: 1 1 36%; min-width: 300px; }
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 16px;
+  }
+
+  /* ---------- Stage (video + overlay) ---------- */
+  .stage-wrap { position: relative; }
+
+  .stage {
+    position: relative;
+    background: #000;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 240px;
+  }
+
+  #video {
+    position: absolute;
+    width: 2px;
+    height: 2px;
+    opacity: 0;
+    pointer-events: none;
+    top: 0;
+    left: 0;
+  }
+
+  #canvas {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 62dvh;
+    margin: 0 auto;
+  }
+
+  .overlay-msg {
+    position: absolute;
+    inset: 0;
+    background: rgba(11, 15, 18, 0.88);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+    z-index: 2;
+  }
+  .overlay-msg.hidden { display: none; }
+  .overlay-msg p {
+    margin: 0;
+    color: var(--text);
+    font-size: 15px;
+    max-width: 320px;
+    line-height: 1.5;
+  }
+
+  .spinner {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 3px solid var(--border);
+    border-top-color: var(--warn);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .btn {
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 14px;
+    border-radius: var(--radius-sm);
+    padding: 10px 18px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: var(--good); border-color: var(--good); color: #06251a; }
+  .btn-primary.running { background: var(--warn); border-color: var(--warn); color: #2b1c02; }
+  .btn-ghost { background: transparent; }
+  .btn.hidden { display: none; }
+
+  .hint-banner {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    background: rgba(11, 15, 18, 0.82);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 9px 12px;
+    font-size: 13px;
+    color: var(--text);
+    text-align: center;
+    z-index: 1;
+  }
+  .hint-banner.hidden { display: none; }
+
+  /* ---------- Status panel ---------- */
+  .status-panel {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 14px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    white-space: nowrap;
+  }
+  .status-badge .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: background 0.15s ease;
+  }
+  .status-badge.good { background: var(--good-dim); border-color: var(--good); color: var(--good); }
+  .status-badge.bad { background: var(--bad-dim); border-color: var(--bad); color: var(--bad); }
+
+  .angle-readout { text-align: right; }
+  .angle-readout #angleValue,
+  .angle-readout .unit {
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 26px;
+  }
+  .angle-caption {
+    display: block;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  /* ---------- Gauge (signature element) ---------- */
+  .gauge-panel { padding-top: 18px; }
+
+  .gauge-track {
+    position: relative;
+    height: 10px;
+    border-radius: 999px;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--panel-2) 0px, var(--panel-2) 1px,
+      transparent 1px, transparent 12px
+    ), var(--panel-2);
+    border: 1px solid var(--border);
+  }
+
+  .gauge-zone {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    left: 50%;
+    width: 30%;
+    transform: translateX(-50%);
+    background: var(--good-dim);
+    border-left: 1px dashed var(--good);
+    border-right: 1px dashed var(--good);
+    border-radius: 999px;
+  }
+
+  .gauge-center-tick {
+    position: absolute;
+    top: -6px;
+    bottom: -6px;
+    left: 50%;
+    width: 2px;
+    background: var(--text-muted);
+    transform: translateX(-50%);
+  }
+
+  .gauge-needle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    border: 3px solid var(--bg);
+    box-shadow: 0 0 0 1px var(--border);
+    transform: translate(-50%, -50%);
+    transition: left 0.12s ease, background 0.15s ease;
+  }
+  .gauge-needle.good { background: var(--good); }
+  .gauge-needle.bad { background: var(--bad); }
+
+  .gauge-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 10px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+  .gauge-labels span:nth-child(2) { color: var(--good); }
+
+  /* ---------- Timer panel ---------- */
+  .timer-panel { text-align: center; }
+
+  .timer-display {
+    font-family: var(--mono);
+    font-size: 40px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    margin-bottom: 12px;
+  }
+
+  .timer-buttons {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-bottom: 14px;
+  }
+  .timer-buttons .btn { flex: 1; max-width: 160px; }
+
+  .score-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    font-size: 13px;
+  }
+  .score-label { color: var(--text-muted); }
+  .score-value {
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 16px;
+  }
+
+  /* ---------- Control panel (tolerance) ---------- */
+  .control-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .control-row label { font-size: 14px; font-weight: 600; }
+
+  .mono-chip {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 3px 10px;
+    color: var(--warn);
+  }
+
+  input[type="range"] {
+    width: 100%;
+    height: 28px;
+    -webkit-appearance: none;
+    background: transparent;
+    cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--warn);
+    border: 3px solid var(--bg);
+    box-shadow: 0 0 0 1px var(--border);
+    margin-top: -8px;
+  }
+  input[type="range"]::-moz-range-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--warn);
+    border: 3px solid var(--bg);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+
+  /* ---------- Side panel ---------- */
+  .control-label {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+
+  .segmented {
+    display: flex;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 3px;
+    gap: 3px;
+  }
+  .seg-btn {
+    flex: 1;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .seg-btn.active { background: var(--bg); color: var(--text); }
+
+  /* ---------- Footer ---------- */
+  .footnote {
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    padding: 4px 24px 20px;
+    line-height: 1.5;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="eyebrow">ANALISI BIOMECCANICA</span>
+      <h1>Plank Check</h1>
+    </div>
+    <button id="btnSwitchCam" class="icon-btn" title="Cambia fotocamera" aria-label="Cambia fotocamera">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M17 2l4 4-4 4" /><path d="M3 11V9a4 4 0 0 1 4-4h14" />
+        <path d="M7 22l-4-4 4-4" /><path d="M21 13v2a4 4 0 0 1-4 4H3" />
+      </svg>
+    </button>
+  </header>
+
+  <main>
+    <div class="col-video">
+      <section class="stage-wrap">
+        <div class="stage">
+          <video id="video" playsinline muted autoplay></video>
+          <canvas id="canvas"></canvas>
+          <div id="hintBanner" class="hint-banner hidden"></div>
+          <div id="overlayMsg" class="overlay-msg">
+            <div class="spinner"></div>
+            <p id="overlayMsgText">Caricamento modello di analisi…</p>
+            <button id="retryBtn" class="btn btn-primary hidden">Riprova</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="col-panels">
+      <section class="panel status-panel">
+        <div id="statusBadge" class="status-badge neutral">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusLabel">In attesa</span>
+        </div>
+        <div class="angle-readout">
+          <span id="angleValue">--</span><span class="unit">°</span>
+          <span class="angle-caption">scostamento dall'allineamento</span>
+        </div>
+      </section>
+
+      <section class="panel gauge-panel">
+        <div class="gauge-track" id="gaugeTrack">
+          <div class="gauge-zone" id="gaugeZone"></div>
+          <div class="gauge-center-tick"></div>
+          <div class="gauge-needle" id="gaugeNeedle"></div>
+        </div>
+        <div class="gauge-labels">
+          <span>BACINO ALTO</span>
+          <span>ALLINEATO</span>
+          <span>BACINO BASSO</span>
+        </div>
+      </section>
+
+      <section class="panel timer-panel">
+        <div class="timer-display" id="timerValue">00:00</div>
+        <div class="timer-buttons">
+          <button id="btnStartPause" class="btn btn-primary">Avvia</button>
+          <button id="btnReset" class="btn btn-ghost">Azzera</button>
+        </div>
+        <div class="score-row">
+          <span class="score-label">Allineamento corretto</span>
+          <span id="scoreValue" class="score-value">—</span>
+        </div>
+      </section>
+
+      <section class="panel control-panel">
+        <div class="control-row">
+          <label for="toleranceSlider">Tolleranza allineamento</label>
+          <span id="toleranceValue" class="mono-chip">±15°</span>
+        </div>
+        <input type="range" id="toleranceSlider" min="2" max="30" step="1" value="15" />
+      </section>
+
+      <section class="panel side-panel">
+        <span class="control-label">Lato inquadrato</span>
+        <div class="segmented" id="sideSegmented">
+          <button class="seg-btn active" data-side="auto">Auto</button>
+          <button class="seg-btn" data-side="left">Sinistro</button>
+          <button class="seg-btn" data-side="right">Destro</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <p class="footnote">Elaborazione interamente sul dispositivo — nessun video viene inviato o salvato altrove.</p>
+</div>
+
+<script type="module">
+  import {
+    PoseLandmarker,
+    FilesetResolver
+  } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest";
+
+  // ---------------- Config ----------------
+  const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+  const WASM_BASE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm";
+  const MIN_VISIBILITY = 0.5;
+  const SMOOTHING_ALPHA = 0.35;
+  const GAUGE_RANGE_DEG = 40; // full-scale of the gauge track (° mapped to the track edges)
+
+  // BlazePose 33-point indices used for a side-view plank
+  const LANDMARKS = {
+    left: { shoulder: 11, hip: 23, knee: 25, ankle: 27 },
+    right: { shoulder: 12, hip: 24, knee: 26, ankle: 28 }
+  };
+  const CHAIN_KEYS = ['ankle', 'knee', 'hip', 'shoulder'];
+
+  // ---------------- DOM refs ----------------
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  const overlayMsg = document.getElementById('overlayMsg');
+  const overlayMsgText = document.getElementById('overlayMsgText');
+  const retryBtn = document.getElementById('retryBtn');
+  const hintBanner = document.getElementById('hintBanner');
+
+  const btnSwitchCam = document.getElementById('btnSwitchCam');
+
+  const statusBadge = document.getElementById('statusBadge');
+  const statusDot = document.getElementById('statusDot');
+  const statusLabel = document.getElementById('statusLabel');
+  const angleValueEl = document.getElementById('angleValue');
+
+  const gaugeZone = document.getElementById('gaugeZone');
+  const gaugeNeedle = document.getElementById('gaugeNeedle');
+
+  const timerValueEl = document.getElementById('timerValue');
+  const btnStartPause = document.getElementById('btnStartPause');
+  const btnReset = document.getElementById('btnReset');
+  const scoreValueEl = document.getElementById('scoreValue');
+
+  const toleranceSlider = document.getElementById('toleranceSlider');
+  const toleranceValueEl = document.getElementById('toleranceValue');
+
+  const sideButtons = Array.from(document.querySelectorAll('.seg-btn'));
+
+  // ---------------- State ----------------
+  let poseLandmarker = null;
+  let stream = null;
+  let currentFacing = 'environment';
+  let running = false;
+  let loopStarted = false;
+  let lastVideoTime = -1;
+
+  let sideMode = 'auto';        // 'auto' | 'left' | 'right'
+  let tolerance = 15;
+  let smoothed = null;          // last smoothed 4-point set (normalized coords)
+  let hasValidPose = false;
+  let currentDeviation = null;
+  let currentAligned = false;
+
+  let timerRunning = false;
+  let elapsedMs = 0, goodMs = 0, badMs = 0;
+  let lastTickTime = null;
+
+  // ---------------- Init ----------------
+  async function init() {
+    setOverlay(true, 'Caricamento modello di analisi…');
+    try {
+      poseLandmarker = await createLandmarker('GPU');
+    } catch (e) {
+      console.warn('Delegato GPU non disponibile, uso CPU', e);
+      try {
+        poseLandmarker = await createLandmarker('CPU');
+      } catch (e2) {
+        console.error(e2);
+        setOverlay(true, 'Impossibile caricare il modello di analisi. Controlla la connessione e ricarica la pagina.');
+        return;
+      }
+    }
+    await startCamera(currentFacing);
+  }
+
+  async function createLandmarker(delegate) {
+    const filesetResolver = await FilesetResolver.forVisionTasks(WASM_BASE);
+    return PoseLandmarker.createFromOptions(filesetResolver, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      runningMode: 'VIDEO',
+      numPoses: 1
+    });
+  }
+
+  async function startCamera(facing) {
+    setOverlay(true, 'Attivazione fotocamera…');
+    stopStream();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+    } catch (e) {
+      console.error(e);
+      setOverlay(true, 'Permesso fotocamera negato o fotocamera non disponibile.', true);
+      return;
+    }
+
+    video.srcObject = stream;
+    try { await video.play(); } catch (e) { /* alcuni browser richiedono un gesto utente: ignorato */ }
+
+    await new Promise((resolve) => {
+      if (video.readyState >= 2) resolve();
+      else video.onloadedmetadata = () => resolve();
+    });
+
+    canvas.width = video.videoWidth || 1280;
+    canvas.height = video.videoHeight || 720;
+    currentFacing = facing;
+    lastVideoTime = -1;
+    smoothed = null;
+    running = true;
+    setOverlay(false);
+
+    if (!loopStarted) {
+      loopStarted = true;
+      requestAnimationFrame(renderLoop);
+    }
+  }
+
+  function stopStream() {
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+    }
+  }
+
+  function setOverlay(show, text, showRetry) {
+    overlayMsg.classList.toggle('hidden', !show);
+    if (text) overlayMsgText.textContent = text;
+    retryBtn.classList.toggle('hidden', !showRetry);
+  }
+
+  // ---------------- Render loop ----------------
+  function renderLoop(now) {
+    requestAnimationFrame(renderLoop);
+    if (!running || !poseLandmarker) return;
+
+    if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+      lastVideoTime = video.currentTime;
+      try {
+        const result = poseLandmarker.detectForVideo(video, performance.now());
+        processResult(result);
+      } catch (err) {
+        console.error('Errore di rilevamento', err);
+      }
+    }
+
+    draw();
+    tickTimer(now);
+  }
+
+  function processResult(result) {
+    const list = result && result.landmarks;
+    if (!list || list.length === 0) {
+      hasValidPose = false;
+      updateHint('Nessuna persona rilevata: inquadra lo studente di lato.');
+      return;
+    }
+
+    const lm = list[0];
+    const side = sideMode === 'auto' ? pickBestSide(lm) : sideMode;
+    const idx = LANDMARKS[side];
+
+    const raw = {};
+    let minVis = 1;
+    for (const key of CHAIN_KEYS) {
+      const p = lm[idx[key]];
+      raw[key] = { x: p.x, y: p.y };
+      const vis = p.visibility ?? 1;
+      if (vis < minVis) minVis = vis;
+    }
+
+    if (minVis < MIN_VISIBILITY) {
+      hasValidPose = false;
+      updateHint('Avvicina o ruota il soggetto: caviglia, ginocchio, anca e spalla devono essere visibili.');
+      return;
+    }
+
+    hasValidPose = true;
+    clearHint();
+    smoothed = smoothPoints(smoothed, raw);
+
+    const { deviationDeg, signedDeviationDeg } = computeAlignment(smoothed, canvas.width, canvas.height);
+    updateStatus(deviationDeg, signedDeviationDeg);
+  }
+
+  function pickBestSide(lm) {
+    let leftVis = 0, rightVis = 0;
+    for (const key of CHAIN_KEYS) {
+      leftVis += lm[LANDMARKS.left[key]].visibility ?? 0;
+      rightVis += lm[LANDMARKS.right[key]].visibility ?? 0;
+    }
+    return rightVis > leftVis ? 'right' : 'left';
+  }
+
+  function smoothPoints(prev, raw) {
+    if (!prev) {
+      return {
+        shoulder: { ...raw.shoulder }, hip: { ...raw.hip },
+        knee: { ...raw.knee }, ankle: { ...raw.ankle }
+      };
+    }
+    const a = SMOOTHING_ALPHA;
+    const lerp = (p, r) => ({ x: p.x + (r.x - p.x) * a, y: p.y + (r.y - p.y) * a });
+    return {
+      shoulder: lerp(prev.shoulder, raw.shoulder),
+      hip: lerp(prev.hip, raw.hip),
+      knee: lerp(prev.knee, raw.knee),
+      ankle: lerp(prev.ankle, raw.ankle)
+    };
+  }
+
+  // Angle at the hip between shoulder->hip and ankle->hip vectors, in pixel space
+  // (normalized coords are converted to pixels first so aspect ratio doesn't skew the angle).
+  function computeAlignment(pts, width, height) {
+    const S = { x: pts.shoulder.x * width, y: pts.shoulder.y * height };
+    const H = { x: pts.hip.x * width, y: pts.hip.y * height };
+    const A = { x: pts.ankle.x * width, y: pts.ankle.y * height };
+
+    const v1 = { x: S.x - H.x, y: S.y - H.y };
+    const v2 = { x: A.x - H.x, y: A.y - H.y };
+    const mag1 = Math.hypot(v1.x, v1.y) || 1;
+    const mag2 = Math.hypot(v2.x, v2.y) || 1;
+    const cos = Math.min(1, Math.max(-1, (v1.x * v2.x + v1.y * v2.y) / (mag1 * mag2)));
+    const vertexAngle = Math.acos(cos) * 180 / Math.PI;
+    const deviationDeg = Math.max(0, 180 - vertexAngle);
+
+    // Sign: is the hip below (sagging) or above (piking) the shoulder-ankle line?
+    // Positive = sagging (hip too low), negative = piking (hip too high).
+    const dx = A.x - S.x;
+    let signVal = 0;
+    if (Math.abs(dx) > 1e-3) {
+      const t = (H.x - S.x) / dx;
+      const yLineAtHip = S.y + t * (A.y - S.y);
+      signVal = (H.y - yLineAtHip) >= 0 ? 1 : -1;
+    }
+
+    return { deviationDeg, signedDeviationDeg: deviationDeg * signVal };
+  }
+
+  function updateStatus(deviationDeg, signedDeviationDeg) {
+    currentDeviation = deviationDeg;
+    currentAligned = deviationDeg <= tolerance;
+
+    angleValueEl.textContent = deviationDeg.toFixed(1);
+
+    statusBadge.classList.remove('good', 'bad', 'neutral');
+    statusBadge.classList.add(currentAligned ? 'good' : 'bad');
+    statusLabel.textContent = currentAligned
+      ? 'Allineato'
+      : (signedDeviationDeg >= 0 ? 'Bacino basso' : 'Bacino alto');
+    statusDot.style.background = currentAligned ? 'var(--good)' : 'var(--bad)';
+
+    const clamped = Math.max(-GAUGE_RANGE_DEG, Math.min(GAUGE_RANGE_DEG, signedDeviationDeg));
+    const posPercent = 50 - (clamped / GAUGE_RANGE_DEG) * 50; // "alto" a sinistra, "basso" a destra
+    gaugeNeedle.style.left = posPercent + '%';
+    gaugeNeedle.classList.toggle('good', currentAligned);
+    gaugeNeedle.classList.toggle('bad', !currentAligned);
+  }
+
+  function updateHint(text) {
+    currentDeviation = null;
+    currentAligned = false;
+    hintBanner.textContent = text;
+    hintBanner.classList.remove('hidden');
+
+    statusBadge.classList.remove('good', 'bad');
+    statusBadge.classList.add('neutral');
+    statusLabel.textContent = 'In attesa';
+    angleValueEl.textContent = '--';
+    statusDot.style.background = 'var(--text-muted)';
+    gaugeNeedle.style.left = '50%';
+    gaugeNeedle.classList.remove('good', 'bad');
+  }
+
+  function clearHint() {
+    hintBanner.classList.add('hidden');
+  }
+
+  // ---------------- Drawing ----------------
+  function draw() {
+    ctx.save();
+    if (currentFacing === 'user') {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    if (hasValidPose && smoothed) drawSkeleton(smoothed, currentAligned);
+    ctx.restore();
+  }
+
+  function drawSkeleton(pts, aligned) {
+    const color = aligned ? getCss('--good') : getCss('--bad');
+    const toPx = (p) => ({ x: p.x * canvas.width, y: p.y * canvas.height });
+    const chain = CHAIN_KEYS.map((k) => toPx(pts[k]));
+
+    ctx.lineWidth = Math.max(3, canvas.width * 0.006);
+    ctx.strokeStyle = color;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    chain.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+
+    const r = Math.max(5, canvas.width * 0.01);
+    chain.forEach((p) => {
+      ctx.beginPath();
+      ctx.fillStyle = color;
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(11,15,18,0.9)';
+      ctx.stroke();
+    });
+  }
+
+  function getCss(varName) {
+    return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  }
+
+  // ---------------- Timer ----------------
+  function tickTimer(now) {
+    if (lastTickTime === null) { lastTickTime = now; return; }
+    const dt = now - lastTickTime;
+    lastTickTime = now;
+    if (!timerRunning) return;
+
+    elapsedMs += dt;
+    if (hasValidPose && currentDeviation !== null) {
+      if (currentAligned) goodMs += dt; else badMs += dt;
+    }
+    renderTimer();
+  }
+
+  function renderTimer() {
+    const totalSec = Math.floor(elapsedMs / 1000);
+    const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const ss = String(totalSec % 60).padStart(2, '0');
+    timerValueEl.textContent = `${mm}:${ss}`;
+
+    const denom = goodMs + badMs;
+    scoreValueEl.textContent = denom > 0 ? Math.round((goodMs / denom) * 100) + '%' : '—';
+  }
+
+  // ---------------- Controls ----------------
+  btnStartPause.addEventListener('click', () => {
+    timerRunning = !timerRunning;
+    btnStartPause.textContent = timerRunning ? 'Pausa' : 'Riprendi';
+    btnStartPause.classList.toggle('running', timerRunning);
+  });
+
+  btnReset.addEventListener('click', () => {
+    timerRunning = false;
+    elapsedMs = 0; goodMs = 0; badMs = 0;
+    btnStartPause.textContent = 'Avvia';
+    btnStartPause.classList.remove('running');
+    renderTimer();
+  });
+
+  toleranceSlider.addEventListener('input', () => {
+    tolerance = parseInt(toleranceSlider.value, 10);
+    updateToleranceUI();
+  });
+
+  function updateToleranceUI() {
+    toleranceValueEl.textContent = '±' + tolerance + '°';
+    const zoneWidthPercent = Math.min(100, (tolerance / GAUGE_RANGE_DEG) * 100);
+    gaugeZone.style.width = zoneWidthPercent + '%';
+  }
+
+  sideButtons.forEach((btn) => btn.addEventListener('click', () => {
+    sideMode = btn.dataset.side;
+    sideButtons.forEach((b) => b.classList.toggle('active', b === btn));
+    smoothed = null;
+  }));
+
+  btnSwitchCam.addEventListener('click', () => {
+    const next = currentFacing === 'environment' ? 'user' : 'environment';
+    startCamera(next);
+  });
+
+  retryBtn.addEventListener('click', () => startCamera(currentFacing));
+
+  window.addEventListener('resize', () => {
+    if (video.videoWidth && (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight)) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
+  });
+
+  window.addEventListener('beforeunload', stopStream);
+
+  // ---------------- Boot ----------------
+  updateToleranceUI();
+  renderTimer();
+  init();
+</script>
+<script>
+  // Registra il service worker (serve per installare la pagina come app)
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW non registrato:", e));
+    });
+  }
+</script>
+</body>
+</html>
