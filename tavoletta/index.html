@@ -80,9 +80,60 @@ details summary{cursor:pointer;color:var(--acc);margin:6px 0}
 #modal p{margin:0 0 16px;font-size:1.05rem;white-space:pre-line}
 @media (max-width:820px){header{padding:6px}header nav button{padding:6px 8px;font-size:.85rem}.pill{font-size:.75rem;padding:4px 8px}main{flex-direction:column}#panel{width:100%;max-height:45%;border-right:0;border-bottom:1px solid var(--line)}#stageWrap{min-height:55%}.histgrid{grid-template-columns:1fr}}
 @media print{header,#panel,#stageWrap,button,.noprint{display:none!important}html,body{background:#fff;color:#000;height:auto}#tablet,main{display:block;height:auto}#history{display:block!important;overflow:visible}.card{background:#fff;border:1px solid #bbb;break-inside:avoid}.hint,th,.kv span:nth-child(odd){color:#444}h3{color:#000}.histgrid{display:block}.better{color:#060}.worse{color:#a00}}
+
+/* ---- scheda per il cliente ---- */
+#crDlg{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:45;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto}
+#crDlg .crbox{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;width:100%;max-width:1180px;display:grid;grid-template-columns:320px 1fr;gap:16px}
+#crDlg textarea{width:100%;min-height:90px;resize:vertical;font:inherit;background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px}
+#crPrev{background:#e9edf2;border-radius:8px;padding:14px;overflow:auto;max-height:82vh}
+#crPrev .crs{box-shadow:0 4px 18px rgba(0,0,0,.35);margin:0 auto}
+@media(max-width:900px){#crDlg .crbox{grid-template-columns:1fr}}
+#crPrint{display:none}
+.crs{width:210mm;min-height:297mm;background:#fff;color:#1d2733;padding:13mm 14mm 11mm;box-sizing:border-box;font:10.5pt/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+.crs *{box-sizing:border-box}
+.crs .crh{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #0f7c8c;padding-bottom:8px;margin-bottom:12px}
+.crs .crlogo{font-weight:800;font-size:19pt;letter-spacing:.06em;color:#0f7c8c;line-height:1}
+.crs .crlogo small{display:block;font-size:8pt;letter-spacing:.12em;color:#6b7a8a;font-weight:600;margin-top:3px}
+.crs .crt{text-align:right}.crs .crt h1{margin:0;font-size:15pt;color:#1d2733}.crs .crt div{color:#55657a;font-size:9.5pt}
+.crs .crsum{background:#eef7f8;border-left:4px solid #0f7c8c;border-radius:6px;padding:9px 12px;margin-bottom:12px}
+.crs .crsum b.t{display:block;color:#0f7c8c;font-size:9pt;letter-spacing:.08em;text-transform:uppercase;margin-bottom:3px}
+.crs .crsum ul{margin:0;padding-left:18px}.crs .crsum li{margin:2px 0}
+.crs h2{font-size:9pt;letter-spacing:.08em;text-transform:uppercase;color:#6b7a8a;margin:4px 0 6px;font-weight:700}
+.crs .crg{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px}
+.crs .crc{border:1px solid #d5dde6;border-radius:8px;padding:8px 10px;break-inside:avoid}
+.crs .crc .hd{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px}
+.crs .crc .hd b{font-size:10.5pt}
+.crs .tag{font-size:8pt;font-weight:700;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.crs .tag.up{background:#dcf3e6;color:#13703f}.crs .tag.eq{background:#eceff3;color:#55657a}.crs .tag.dn{background:#fde9d7;color:#a2520c}.crs .tag.st{background:#e2eefb;color:#1d5fa8}
+.crs .bar{display:grid;grid-template-columns:62px 1fr 74px;align-items:center;gap:6px;margin:3px 0;font-size:9pt}
+.crs .bar .lb{color:#55657a}.crs .bar .tr{height:12px;background:#eef1f5;border-radius:6px;overflow:hidden}
+.crs .bar .fl{height:100%;border-radius:6px;background:#a9b7c6}.crs .bar.now .fl{background:#0f7c8c}
+.crs .bar .v{text-align:right;font-weight:700;color:#1d2733}.crs .bar .v span{font-weight:400;color:#6b7a8a}
+.crs .note{font-size:8.8pt;color:#55657a;margin-top:4px}
+.crs .crw{border:1px solid #d5dde6;border-radius:8px;padding:8px 10px;margin-bottom:9px;break-inside:avoid}
+.crs .crw .txt{white-space:pre-line;min-height:16px}
+.crs .lines div{border-bottom:1px solid #c9d2dc;height:22px}
+.crs .crf{margin-top:auto;padding-top:8px;border-top:1px solid #d5dde6;font-size:8.3pt;color:#6b7a8a;display:flex;justify-content:space-between;gap:16px}
+.crs .crf .sig{white-space:nowrap;text-align:right;color:#1d2733}
+@media print{@page{size:A4;margin:0}body.printCR>*{display:none!important}body.printCR>#crPrint{display:block!important}body.printCR #crPrint .crs{box-shadow:none;margin:0}}
 </style>
 </head>
 <body>
+<div id="crDlg" class="hidden"><div class="crbox">
+  <div>
+    <h3 style="margin-top:0">📄 Scheda per il cliente</h3>
+    <label>Nome da stampare</label><input id="crName">
+    <label>Confronta l'ultima valutazione con</label>
+    <div class="seg" id="crCmp"><button data-v="first" class="on">la prima</button><button data-v="prev">la precedente</button></div>
+    <label>Il tuo commento <span class="hint">(se lo lasci vuoto restano righe per scrivere a mano)</span></label><textarea id="crCom" placeholder="es. Ottimo lavoro: a occhi chiusi sei molto più sicura."></textarea>
+    <label>Prossimi obiettivi</label><textarea id="crObj" placeholder="es. Esercizi su una gamba sola, soprattutto la sinistra, 3 volte a settimana."></textarea>
+    <div class="row"><div><label>Palestra</label><input id="crGym"></div><div><label>Firma</label><input id="crAuth"></div></div>
+    <div class="row" style="margin-top:12px"><button id="crClose">Chiudi</button><button id="crGo" class="pri">🖨 Stampa / PDF</button></div>
+    <p class="hint">Commento e obiettivi restano salvati per questo cliente.</p>
+  </div>
+  <div id="crPrev"></div>
+</div></div>
+<div id="crPrint"></div>
 <div id="modal" class="hidden"><div class="mbox"><p id="mText"></p><div class="row"><button id="mNo">Annulla</button><button id="mOk" class="pri">OK</button></div></div></div>
 
 <!-- ================= SCELTA RUOLO ================= -->
@@ -880,13 +931,86 @@ function drawResult(g,r){bg(ctx,g);const tr=r.tr||[],m=r.m;if(!tr.length)return;
   text(ctx,'avanti',g.cx,g.cy-R-14,13,'#5f7896','center','400');text(ctx,'dx',g.cx+R+8,g.cy,13,'#5f7896','left','400');text(ctx,'griglia: '+st+'° · cerchi verdi: ±2,5° e ±5°',16,g.h-(REST?86:18),13,'#5f7896','left','400');
   text(ctx,'Tracciato della tavoletta · ellisse 95% in arancione',g.cx,20,16,'#9fb2cc','center','400')}
 
+
+/* ====================== SCHEDA PER IL CLIENTE ====================== */
+const PLAIN={bpOA:'Su due piedi · occhi aperti',bpOC:'Su due piedi · occhi chiusi',mdx:'Su un piede · destro',msx:'Su un piede · sinistro',mdxOC:'Su un piede · destro, occhi chiusi',msxOC:'Su un piede · sinistro, occhi chiusi'};
+const SHORTN={bpOA:'su due piedi a occhi aperti',bpOC:'su due piedi a occhi chiusi',mdx:'sul piede destro',msx:'sul piede sinistro',mdxOC:'sul piede destro a occhi chiusi',msxOC:'sul piede sinistro a occhi chiusi',los:'negli spostamenti del peso'};
+const LS_CR='tavaum_cr_v1';let CR={client:null,cmp:'first'};
+const sec=v=>v==null?'–':String(Math.round(v));
+function verdict(now,ref,pl){if(ref==null)return['st','Punto di partenza'];const d=now-ref,rel=d/Math.max(ref,pl*.1);
+  if(d>=2&&rel>=.1)return['up','Migliorato'];if(d<=-2&&rel<=-.1)return['dn','Da riprendere'];return['eq','Stabile']}
+function bar(lbl,v,max,now,txt){return'<div class="bar'+(now?' now':'')+'"><span class="lb">'+lbl+'</span><div class="tr"><div class="fl" style="width:'+Math.max(2,Math.min(100,v/max*100))+'%"></div></div><span class="v">'+txt+'</span></div>'}
+function crHTML(client,o){
+  const all=getTests().filter(t=>t.client===client&&!t.fb&&!t.demo&&!t.ex);if(!all.length)return'<div class="crs">Nessuna prova valida per questo cliente.</div>';
+  const board=all.slice().sort((a,b)=>a.date<b.date?-1:1).pop().board;
+  const days=[...new Set(all.filter(t=>t.board===board).map(t=>dayKey(t.date)))].sort();
+  const lastDay=days[days.length-1];let refDay=o.cmp==='first'?days[0]:days[days.length-2];if(refDay===lastDay)refDay=null;
+  const pick=(ss,d)=>d?ss.find(s=>s.day===d):null;
+  const cards=[],res=[];let plan=30,ntr=3;
+  ['bpOA','bpOC','mdx','msx','mdxOC','msxOC'].forEach(c=>{const ss=sessions(client,c,board),L=pick(ss,lastDay);if(!L)return;const R=pick(ss,refDay);plan=L.plan;ntr=L.n;
+    const [cl,tx]=verdict(L.z5,R?R.z5:null,L.plan);res.push({c,cl,from:R?R.z5:null,to:L.z5,d:R?L.z5-R.z5:0});
+    let h='<div class="crc"><div class="hd"><b>'+PLAIN[c]+'</b><span class="tag '+cl+'">'+tx+'</span></div>';
+    if(R)h+=bar(dayIt(R.day).slice(0,5),R.z5,L.plan,false,sec(R.z5)+' s <span>/ '+L.plan+'</span>');
+    h+=bar(dayIt(L.day).slice(0,5),L.z5,L.plan,true,sec(L.z5)+' s <span>/ '+L.plan+'</span>');
+    const la=Math.round(L.losses*10)/10,ra=R?Math.round(R.losses*10)/10:null;
+    if(la>0||(ra&&ra>0))h+='<div class="note">Appoggi a terra o alle sbarre, in media per prova: '+(R?f(ra,1).replace(',0','')+' → ':'')+f(la,1).replace(',0','')+'</div>';
+    cards.push(h+'</div>')});
+  // spostamenti del peso
+  const ls=sessions(client,'los',board),LL=pick(ls,lastDay),LR=pick(ls,refDay);
+  if(LL){const [cl,tx]=LR?verdict(LL.losOk*4,LR.losOk*4,32):['st','Punto di partenza'];
+    let v2=cl;if(LR&&cl==='eq'&&LL.losT<LR.losT*.85)v2='up';const tx2=v2==='up'?'Migliorato':tx;
+    res.push({c:'los',cl:v2,from:LR?LR.losOk:null,to:LL.losOk,d:LR?(LL.losOk-LR.losOk)*4:0});
+    let h='<div class="crc"><div class="hd"><b>Spostare il peso in 8 direzioni</b><span class="tag '+v2+'">'+tx2+'</span></div>';
+    if(LR)h+=bar(dayIt(LR.day).slice(0,5),LR.losOk,8,false,f(LR.losOk,0)+' <span>/ 8</span>');
+    h+=bar(dayIt(LL.day).slice(0,5),LL.losOk,8,true,f(LL.losOk,0)+' <span>/ 8</span>');
+    h+='<div class="note">Bersagli raggiunti inclinando la tavoletta'+(LL.losT!=null?'. Tempo medio per arrivarci: '+(LR&&LR.losT!=null?f(LR.losT,1)+' → ':'')+f(LL.losT,1)+' s':'')+'.</div>';
+    cards.push(h+'</div>')}
+  // destra e sinistra
+  let side='',sideTxt=null;
+  [['mdx','msx','a occhi aperti'],['mdxOC','msxOC','a occhi chiusi']].forEach(([d,s2,lab])=>{const D=pick(sessions(client,d,board),lastDay),S2=pick(sessions(client,s2,board),lastDay);if(!D||!S2)return;
+    const m=(D.z5+S2.z5)/2,ai=m?(D.z5-S2.z5)/m*100:0,weak=ai>0?'sinistro':'destro';
+    let t=Math.abs(ai)<10?'I due piedi sono equilibrati.':'Il piede '+weak+' è meno stabile dell\'altro.';
+    const Dr=pick(sessions(client,d,board),refDay),Sr=pick(sessions(client,s2,board),refDay);
+    if(Dr&&Sr&&Math.abs(ai)>=10){const mr=(Dr.z5+Sr.z5)/2,ar=mr?(Dr.z5-Sr.z5)/mr*100:0;if(Math.abs(ai)<Math.abs(ar)-5)t+=' La differenza si è ridotta.';else if(Math.abs(ai)>Math.abs(ar)+5)t+=' La differenza è aumentata.'}
+    if(!sideTxt)sideTxt=t;
+    side+='<div class="crc"><div class="hd"><b>Destro e sinistro · '+lab+'</b><span class="tag '+(Math.abs(ai)<10?'up':'dn')+'">'+(Math.abs(ai)<10?'Equilibrati':'Differenza')+'</span></div>'+
+      bar('Destro',D.z5,D.plan,true,sec(D.z5)+' s')+bar('Sinistro',S2.z5,S2.plan,true,sec(S2.z5)+' s')+'<div class="note">'+t+'</div></div>'});
+  // sintesi
+  const sum=[];
+  if(!refDay)sum.push('Questa è la tua prima valutazione: i valori di oggi sono il punto di partenza per i prossimi confronti.');
+  else{const up=res.filter(r=>r.cl==='up'),dn=res.filter(r=>r.cl==='dn');
+    sum.push(up.length===res.length?'Rispetto al '+dayIt(refDay)+' i tuoi risultati sono migliorati in tutte le prove.':'Rispetto al '+dayIt(refDay)+' i tuoi risultati sono migliorati in '+up.length+' prove su '+res.length+'.');
+    const best=up.filter(r=>r.c!=='los').sort((a,b)=>b.d-a.d)[0];if(best)sum.push('Il progresso più grande: '+SHORTN[best.c]+', da '+sec(best.from)+' a '+sec(best.to)+' secondi in equilibrio.');
+    if(dn.length)sum.push('Da riprendere: '+dn.map(r=>SHORTN[r.c]).join(', ')+'.')}
+  if(sideTxt)sum.push(sideTxt);
+  const box=(t,v)=>'<div class="crw"><h2>'+t+'</h2>'+(v&&v.trim()?'<div class="txt">'+esc(v.trim())+'</div>':'<div class="lines"><div></div><div></div><div></div></div>')+'</div>';
+  const gym=esc(CFG.gym||'Chinesibis'),au=esc(CFG.auth||'Matteo');
+  return'<div class="crs"><div class="crh"><div class="crlogo">'+gym.toUpperCase()+'<small>PALESTRA</small></div><div class="crt"><h1>Valutazione dell\'equilibrio</h1><div><b>'+esc(o.name||client)+'</b></div><div>'+(refDay?'Valutazioni del '+dayIt(refDay)+' e del '+dayIt(lastDay):'Valutazione del '+dayIt(lastDay))+' · tavoletta '+(board==='basc'?'basculante':'360°')+'</div></div></div>'+
+    '<div class="crsum"><b class="t">In sintesi</b><ul>'+sum.map(x=>'<li>'+x+'</li>').join('')+'</ul></div>'+
+    '<h2>Tempo in equilibrio su '+plan+' secondi</h2><div class="crg">'+cards.join('')+side+'</div>'+
+    box('Il commento del tuo trainer',o.com)+box('Prossimi obiettivi',o.obj)+
+    '<div class="crf"><div><b>Come funziona il test.</b> Sali su una tavoletta propriocettiva e cerchi di tenerla in piano guardando un punto fisso. Un sensore misura per quanti secondi la tavoletta resta quasi in piano (entro 5°): più è alto, meglio è. Ogni valore è la media di '+ntr+' prove. È uno strumento per seguire i tuoi progressi nel tempo, non un esame medico.</div><div class="sig">'+au+'<br>'+gym+'</div></div></div>'}
+function crLoad(){try{return JSON.parse(localStorage.getItem(LS_CR)||'{}')}catch(e){return{}}}
+function crOpts(){return{name:$('#crName').value,cmp:CR.cmp,com:$('#crCom').value,obj:$('#crObj').value}}
+function crSave(){const all=crLoad();all[CR.client]={name:$('#crName').value,com:$('#crCom').value,obj:$('#crObj').value};try{localStorage.setItem(LS_CR,JSON.stringify(all))}catch(e){}
+  CFG.gym=$('#crGym').value;CFG.auth=$('#crAuth').value;saveCfg()}
+function crRender(){const P=$('#crPrev');P.innerHTML=crHTML(CR.client,crOpts());const sh=P.querySelector('.crs');if(sh){sh.style.zoom=1;const k=Math.min(1,(P.clientWidth-28)/sh.offsetWidth);sh.style.zoom=k}}
+addEventListener('resize',()=>{if(!$('#crDlg').classList.contains('hidden'))crRender()});
+function openCR(client){if(!client)return notify('Seleziona prima un cliente con almeno una prova.');CR.client=client;const v=crLoad()[client]||{};
+  $('#crName').value=v.name||client;$('#crCom').value=v.com||'';$('#crObj').value=v.obj||'';$('#crGym').value=CFG.gym||'Chinesibis';$('#crAuth').value=CFG.auth||'Matteo';
+  $$('#crCmp button').forEach(b=>{b.classList.toggle('on',b.dataset.v===CR.cmp);b.onclick=()=>{CR.cmp=b.dataset.v;$$('#crCmp button').forEach(z=>z.classList.toggle('on',z===b));crRender()}});
+  ['#crName','#crCom','#crObj','#crGym','#crAuth'].forEach(id=>$(id).oninput=()=>{crSave();crRender()});
+  $('#crClose').onclick=()=>$('#crDlg').classList.add('hidden');
+  $('#crGo').onclick=()=>{crSave();$('#crPrint').innerHTML=crHTML(CR.client,crOpts());document.body.classList.add('printCR');setTimeout(()=>window.print(),50)};
+  crRender();$('#crDlg').classList.remove('hidden')}
+addEventListener('afterprint',()=>document.body.classList.remove('printCR'));
 /* ====================== STORICO ====================== */
 let hClient=null;
 function renderHistory(){
   const cs=refreshClients(),H=$('#history');if(!hClient||!cs.includes(hClient))hClient=cs[cs.length-1]||null;
   const lb=localStorage.getItem(LS_BAK),days=lb?Math.floor((Date.now()-+lb)/864e5):null;
   let h='<div class="row noprint" style="align-items:end;max-width:1000px"><div><label>Cliente</label><select id="hSel">'+cs.map(c=>'<option'+(c===hClient?' selected':'')+'>'+esc(c)+'</option>').join('')+'</select></div>'+
-    '<button id="hPrint">🖨 Stampa / PDF</button><button id="hCsv">⬇ CSV (Excel)</button><button id="hBak">⬇ Backup</button><button id="hImp">⬆ Ripristina</button><input type="file" id="hFile" accept=".json" class="hidden"></div>';
+    '<button id="hClient" class="pri">📄 Scheda per il cliente</button><button id="hPrint">🖨 Stampa tecnica</button><button id="hCsv">⬇ CSV (Excel)</button><button id="hBak">⬇ Backup</button><button id="hImp">⬆ Ripristina</button><input type="file" id="hFile" accept=".json" class="hidden"></div>';
   if(getTests().length&&(days==null||days>14))h+='<div class="msg noprint">'+(days==null?'Non hai ancora fatto un backup.':'Ultimo backup '+days+' giorni fa.')+' I dati stanno solo in questo tablet: scarica un backup ogni tanto (e salvalo su Drive).</div>';
   if(!hClient){H.innerHTML=h+'<p class="hint" style="margin-top:20px">Ancora nessuna prova salvata.</p>';bindHist();return}
   const tests=getTests().filter(t=>t.client===hClient);
@@ -916,6 +1040,7 @@ function bindHist(){
   $$('[data-ex]').forEach(b=>b.onclick=()=>{const t=getTests().find(x=>x.id===b.dataset.ex);if(!t)return;t.ex=!t.ex;updTest(t);renderHistory()});
   $$('[data-show]').forEach(b=>b.onclick=()=>{const t=getTests().find(x=>x.id===b.dataset.show);if(!t)return;lastResult=t;REST=null;SERIES=null;setView('test');stageMode='result';renderResult(t)});
   $('#hPrint').onclick=()=>window.print();
+  if($('#hClient'))$('#hClient').onclick=()=>openCR(hClient);
   $('#hCsv').onclick=()=>{const rows=[['cliente','data','ora','prova','tavoletta','durata_prevista_s','durata_eseguita_s','interrotta','appoggi','con_pallina','esclusa','demo','hz','entro_5_s','entro_2_5_s','entro_10_s','incl_media_deg','incl_media_dx_sx_deg','incl_media_av_ind_deg','rms_deg','sd_dx_sx_deg','sd_av_ind_deg','media_dx_sx_deg','media_av_ind_deg','area95_deg2','vel_media_deg_s','escursione_max_deg','dinamico_ampiezza_deg','dinamico_riusciti','dinamico_tempo_s','dinamico_controllo_pct','dinamico_max_deg']];
     getTests().forEach(t=>{const d=new Date(t.date),m=t.m,n=(v,k=3)=>v==null?'':Number(v).toFixed(k).replace('.',','),sn=b=>b?'sì':'no';
       rows.push([t.client,d.toLocaleDateString('it-IT'),d.toLocaleTimeString('it-IT'),CONDS[t.cond],t.board==='basc'?'basculante':'360',t.durPlan,n(t.durDone,1),sn(t.interrupted),t.losses,sn(t.fb),sn(t.ex),sn(t.demo),m.hz??'',
