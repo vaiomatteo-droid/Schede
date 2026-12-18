@@ -156,6 +156,7 @@ details summary{cursor:pointer;color:var(--acc);margin:6px 0}
           <div id="qr"></div>
           <div class="code" id="tCode">····</div>
           <div id="tNet" class="hint" style="text-align:center">Avvio collegamento…</div>
+          <details class="hint" style="margin-top:6px"><summary>Registro collegamento</summary><div id="tLog" style="font-family:monospace;font-size:12px;max-height:160px;overflow:auto;white-space:pre-line">–</div></details>
         </div>
         <ol class="steps">
           <li>Sul telefono apri la pagina dal QR, oppure scegli <b>Sensore</b> e scrivi il codice.</li>
@@ -276,7 +277,8 @@ let actx=null;
 function audioCtx(){if(!actx){const A=window.AudioContext||window.webkitAudioContext;if(!A)return null;actx=new A()}if(actx.state==='suspended')actx.resume();return actx}
 function beep(freq=880,dur=.12,vol=.35){try{const a=audioCtx();if(!a)return;const o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(vol,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+dur);o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+dur+.03)}catch(e){}}
 let wakeLock=null,wantWake=false;
-async function keepAwake(){wantWake=true;try{if('wakeLock' in navigator){wakeLock=await navigator.wakeLock.request('screen');return true}}catch(e){}return false}
+async function keepAwake(){wantWake=true;try{if('wakeLock' in navigator){wakeLock=await navigator.wakeLock.request('screen');
+  wakeLock.addEventListener('release',()=>{if(wantWake&&document.visibilityState==='visible')setTimeout(keepAwake,1000)});return true}}catch(e){}return false}
 document.addEventListener('visibilitychange',()=>{if(wantWake&&document.visibilityState==='visible')keepAwake()});
 
 /* ====================== MATEMATICA DELL'INCLINAZIONE ======================
@@ -339,29 +341,48 @@ let sInit=false;
 function initSensor(autoCode){
   showScreen('sensor');if(sInit)return;sInit=true;
   const last=autoCode||localStorage.getItem('tavaum_lastcode');if(last)$('#sCode').value=last;
-  let peer=null,conn=null,buf=[],cnt=0,started=false,retry=null,code='';
+  let peer=null,conn=null,buf=[],cnt=0,started=false,retry=null,code='',lastPing=0,tries=0,everOk=false,nRe=0,slow=null,connAt=0;
   const st=(t,ok)=>{const m=$('#sStatus');m.classList.remove('hidden');m.classList.toggle('ok',!!ok);m.textContent=t};
+  const up=()=>conn&&conn.open;
   setInterval(()=>{$('#sHz').textContent=cnt;cnt=0},1000);
-  setInterval(()=>{if(conn&&conn.open&&buf.length){try{conn.send({s:buf})}catch(e){}buf=[]}else if(buf.length>200)buf=[]},30);
+  // invio a blocchi ogni 30 ms; se la rete si inceppa butta i dati vecchi invece di accumulare ritardo
+  setInterval(()=>{if(up()&&buf.length){const dc=conn.dataChannel;if(!(dc&&dc.bufferedAmount>65536))try{conn.send({s:buf})}catch(e){}buf=[]}else if(buf.length>200)buf=[]},30);
+  function newPeer(){drop();try{if(peer)peer.destroy()}catch(e){}
+    peer=new Peer(peerOpts());const p=peer;
+    p.on('open',()=>{if(p===peer)open()});
+    p.on('error',e=>{if(p!==peer)return;if(e.type==='peer-unavailable')st('Nessuno schermo con il codice '+code+'. Controlla che la pagina sul tablet sia aperta e il codice giusto. Riprovo…');else st('Errore di rete ('+e.type+'). Riprovo…');schedule()});
+    p.on('disconnected',()=>{if(p===peer&&!p.destroyed)try{p.reconnect()}catch(e){}});
+  }
+  function drop(){const c=conn;conn=null;if(c)try{c.close()}catch(e){}}
   function connect(){
-    if(typeof Peer==='undefined'){st('Libreria di collegamento non caricata: controlla internet e ricarica.');return}
-    if(!peer||peer.destroyed){peer=new Peer(peerOpts());
-      peer.on('open',()=>open());
-      peer.on('error',e=>{if(e.type==='peer-unavailable')st('Nessuno schermo con il codice '+code+'. Controlla il codice sul tablet.');else st('Errore di rete ('+e.type+'). Riprovo…');schedule()});
-      peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
-    }else if(peer.open)open();
+    if(typeof Peer==='undefined'){st('Libreria di collegamento non caricata: controlla internet e ricarica.');schedule();return}
+    if(up())return;
+    if(conn&&performance.now()-connAt<8000){schedule();return}   // un tentativo è già in corso: lascialo finire
+    tries++;
+    if(!peer||peer.destroyed||tries%4===0)newPeer();          // ogni 4 tentativi riparte da zero
+    else if(peer.open)open();
+    else if(peer.disconnected){try{peer.reconnect()}catch(e){newPeer()}}
+    schedule();                                                 // rete di sicurezza: se tra poco non è collegato, riprova
   }
   function open(){
-    st('Collegamento allo schermo '+code+'…');
-    conn=peer.connect(PREFIX+code,{serialization:'json',reliable:true});
-    conn.on('open',()=>{st('✓ Collegato allo schermo '+code+'. Ora fissa il telefono sulla tavoletta.',true);if(navigator.vibrate)navigator.vibrate(150)});
-    conn.on('data',d=>{if(d&&d.p!=null)try{conn.send({q:d.p})}catch(e){}});
-    conn.on('close',()=>{st('Collegamento chiuso. Riprovo…');schedule()});
-    conn.on('error',e=>{if(e&&e.type==='negotiation-failed')st('✗ Collegamento diretto non riuscito. Metti telefono e tablet sulla stessa Wi‑Fi, oppure attiva l\'hotspot del telefono e collegaci il tablet. Riprovo…');schedule()});
-    conn.on('iceStateChanged',x=>{if(x==='disconnected')st('Segnale instabile, attendo…')});
-    setTimeout(()=>{if(conn&&!conn.open)st('Il collegamento non parte. Prova a collegare il tablet all\'hotspot di questo telefono e riprova.')},12000);
+    if(up())return;drop();
+    st((everOk?'Ricollego':'Collegamento')+' allo schermo '+code+'…');
+    const c=peer.connect(PREFIX+code,{serialization:'json',reliable:true});conn=c;connAt=performance.now();
+    c.on('open',()=>{if(c!==conn)return;lastPing=performance.now();tries=0;clearTimeout(retry);clearTimeout(slow);
+      if(everOk)nRe++;everOk=true;
+      st('✓ Collegato allo schermo '+code+'.'+(nRe?' (ricollegato da solo '+nRe+(nRe===1?' volta)':' volte)'):' Ora fissa il telefono sulla tavoletta.'),true);
+      if(navigator.vibrate)navigator.vibrate(150);try{c.send({h:document.visibilityState==='visible'?0:1})}catch(e){}});
+    c.on('data',d=>{if(c!==conn||!d)return;if(d.p!=null){lastPing=performance.now();try{c.send({q:d.p})}catch(e){}}});
+    c.on('close',()=>{if(c!==conn)return;conn=null;st('Collegamento perso. Ricollego…');schedule(800)});
+    c.on('error',e=>{if(c!==conn)return;if(e&&e.type==='negotiation-failed')st('✗ Collegamento diretto non riuscito. Metti telefono e tablet sulla stessa Wi‑Fi, oppure attiva l\'hotspot del telefono e collegaci il tablet. Riprovo…');drop();schedule()});
+    c.on('iceStateChanged',x=>{if(c!==conn)return;if(x==='disconnected')st('Segnale instabile, attendo…');else if(x==='failed'||x==='closed'){st('Collegamento perso. Ricollego…');drop();schedule(500)}});
+    clearTimeout(slow);slow=setTimeout(()=>{if(c===conn&&!c.open)st('Il collegamento non parte. Controlla che tablet e telefono siano sulla stessa Wi‑Fi (o collega il tablet all\'hotspot di questo telefono). Continuo a riprovare…')},12000);
   }
-  function schedule(){clearTimeout(retry);retry=setTimeout(()=>{if(!conn||!conn.open)connect()},3000)}
+  // attesa crescente tra i tentativi: 1, 2, 3, 5, 5… secondi
+  function schedule(ms){clearTimeout(retry);const d=ms!=null?ms:[1000,2000,3000,5000][Math.min(tries,3)];retry=setTimeout(()=>{if(started&&!up())connect()},d)}
+  // controllo: il tablet manda un segnale ogni secondo; se tace da 5 s il collegamento è morto anche se sembra aperto
+  setInterval(()=>{if(up()&&performance.now()-lastPing>5000){st('Lo schermo non risponde. Ricollego…');drop();tries=0;connect()}},1000);
+  addEventListener('online',()=>{if(started&&!up()){tries=0;connect()}});
   async function go(){
     code=$('#sCode').value.replace(/\D/g,'');if(code.length!==4){st('Il codice ha 4 cifre.');return}
     localStorage.setItem('tavaum_lastcode',code);
@@ -369,11 +390,16 @@ function initSensor(autoCode){
         $('#sB').textContent=f(-b);$('#sG').textContent=f(g);drawLevel($('#sLevel'),g,-b,10)});started=true;
       const ok=await keepAwake();
       setTimeout(()=>{const hz=$('#sHz').textContent;if(hz==='0'||hz==='–')st('Il telefono non manda dati dai sensori. Usa Chrome e apri la pagina dal sito (https).');else if(!ok)st('Attenzione: non riesco a tenere lo schermo acceso. Allunga lo spegnimento automatico dello schermo nelle impostazioni.')},2500)}
-    if(conn)try{conn.close()}catch(e){}
-    connect();
+    drop();tries=0;everOk=false;nRe=0;connect();
   }
   $('#sGo').onclick=go;
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&started&&(!conn||!conn.open)){st('Riprendo il collegamento…');connect()}});
+  // avvisa il tablet quando la pagina va in secondo piano, e al ritorno riprende subito
+  const tell=h=>{if(up())try{conn.send({h})}catch(e){}};
+  document.addEventListener('visibilitychange',()=>{if(!started)return;
+    if(document.visibilityState==='hidden'){tell(1);return}
+    tell(0);
+    if(!up()||performance.now()-lastPing>3000){st('Riprendo il collegamento…');drop();tries=0;connect()}});
+  addEventListener('pagehide',()=>tell(2));
   if(autoCode)go();
 }
 
@@ -419,7 +445,8 @@ const DEF={board:'360',fs:10,mirror:false,ref:[0,0,1],phi:0,code:null};
 let CFG=Object.assign({},DEF,load(LS_SET,{}));
 const saveCfg=()=>store(LS_SET,CFG);
 const calc=new TiltCalc();calc.setRef(CFG.ref);calc.phi=CFG.phi;calc.mirror=CFG.mirror;
-const S={x:0,y:0,dx:0,dy:0,last:0,cnt:0,hz:0,demo:false,local:false,connOpen:false,ub:[],rtt:null};
+const S={x:0,y:0,dx:0,dy:0,last:0,cnt:0,hz:0,demo:false,local:false,connOpen:false,ub:[],rtt:null,rx:0,bg:0,lostAt:0};
+const LOG=[];function tlog(t){const d=new Date();LOG.unshift(d.toLocaleTimeString('it-IT')+'  '+t);if(LOG.length>40)LOG.pop();const e=$('#tLog');if(e)e.textContent=LOG.join('\n')}
 let view='conn',stageMode='preview',peer=null,conn=null;
 const stage=$('#stage'),ctx=stage.getContext('2d');let SW=1,SH=1;
 function resize(){const r=stage.getBoundingClientRect(),d=window.devicePixelRatio||1;stage.width=Math.max(1,r.width*d);stage.height=Math.max(1,r.height*d);ctx.setTransform(d,0,0,d,0,0);SW=r.width;SH=r.height}
@@ -427,7 +454,7 @@ new ResizeObserver(resize).observe(stage);
 
 function onTilt(t,x,y){if(!isFinite(x)||!isFinite(y))return;S.x=x;S.y=y;S.last=performance.now();S.cnt++;if(TT&&TT.phase==='rec')TT.samples.push([t,x,y])}
 function onU(t,u){S.ub.push(u);if(S.ub.length>30)S.ub.shift();const[x,y]=calc.tilt(u);onTilt(t,x,y)}
-function onPacket(d){if(!d)return;if(d.q!=null){S.rtt=performance.now()-d.q;return}if(!d.s||S.demo||S.local)return;for(const p of d.s)onU(p[0],[p[1],p[2],p[3]])}
+function onPacket(d){if(!d)return;S.rx=performance.now();if(d.h!=null){if(d.h!==S.bg){S.bg=d.h;if(d.h)tlog(d.h===2?'Pagina del sensore chiusa sul telefono':'Telefono in secondo piano (schermo spento o altra app)');else tlog('Telefono di nuovo in primo piano');$('#tNet').textContent=d.h?'📵 Il telefono è in secondo piano (schermo spento, notifica o altra app). Riapri la pagina del sensore: si ricollega da solo.':'✓ Telefono collegato'}updatePill();return}if(d.q!=null){S.rtt=performance.now()-d.q;return}if(!d.s||S.demo||S.local)return;for(const p of d.s)onU(p[0],[p[1],p[2],p[3]])}
 const avgU=()=>{const s=[0,0,0],n=Math.min(15,S.ub.length);for(let i=S.ub.length-n;i<S.ub.length;i++){s[0]+=S.ub[i][0];s[1]+=S.ub[i][1];s[2]+=S.ub[i][2]}return nrm(s)};
 const live=()=>S.demo||(performance.now()-S.last<1200);
 function calState(){const trueH=Math.abs(CFG.ref[2]-1)<1e-6&&Math.abs(CFG.ref[0])<1e-6&&Math.abs(CFG.ref[1])<1e-6;
@@ -465,28 +492,37 @@ function updatePill(){const p=$('#pill');let c,t;
   if(S.demo){c='demo';t='Demo (dito sullo schermo)'}
   else if(S.local){c=live()?'ok':'warn';t=live()?'Sensore interno ✓ '+S.hz+' Hz':'Sensore interno: nessun dato'}
   else if(S.connOpen&&live()){c='ok';t='Sensore ✓ '+S.hz+' Hz'+(S.rtt!=null?' · '+Math.round(S.rtt/2)+' ms':'')}
+  else if(S.bg){c='bad';t='📵 Telefono in secondo piano: riaccendi lo schermo'}
   else if(S.connOpen){c='warn';t='Collegato, nessun dato'}
-  else{c='bad';t='Sensore non collegato'}
+  else{c='bad';t='Sensore non collegato'+(S.lostAt?' · perso da '+Math.round((performance.now()-S.lostAt)/1000)+' s':'')}
   p.className='pill '+c;p.textContent=t;$('#lHz').textContent=S.demo?'demo':S.hz+(S.rtt!=null&&!S.local?' · '+Math.round(S.rtt/2)+'ms':'')}
 let idRetry=0;
 function startHost(){
   if(typeof Peer==='undefined'){$('#tNet').textContent='Libreria di collegamento non caricata (internet assente?). Demo e sensore interno funzionano lo stesso.';setTimeout(()=>{if(typeof Peer!=='undefined')startHost()},4000);return}
   if(!CFG.code){CFG.code=String(1000+Math.floor(Math.random()*9000));saveCfg()}
   $('#tCode').textContent=CFG.code;drawQR();
-  peer=new Peer(PREFIX+CFG.code,peerOpts());
-  peer.on('open',()=>{idRetry=0;$('#tNet').textContent='In attesa del telefono…'});
+  try{if(peer&&!peer.destroyed)peer.destroy()}catch(x){}
+  peer=new Peer(PREFIX+CFG.code,peerOpts());const P=peer;
+  peer.on('open',()=>{idRetry=0;if(!S.connOpen)$('#tNet').textContent='In attesa del telefono…';tlog('Schermo pronto (codice '+CFG.code+')')});
   peer.on('error',e=>{
     if(e.type==='unavailable-id'){peer.destroy();
       if(++idRetry<=5){$('#tNet').textContent='Il codice è ancora occupato dalla sessione precedente: riprovo ('+idRetry+'/5)…';setTimeout(startHost,4000)}
       else{idRetry=0;CFG.code=null;saveCfg();startHost()}}
-    else{$('#tNet').textContent='Errore di rete ('+e.type+'). Riprovo…';setTimeout(()=>{if(peer.destroyed)startHost();else if(peer.disconnected)try{peer.reconnect()}catch(x){}},3000)}});
-  peer.on('disconnected',()=>{setTimeout(()=>{try{if(!peer.destroyed)peer.reconnect()}catch(x){}},1500)});
+    else{if(!S.connOpen)$('#tNet').textContent='Errore di rete ('+e.type+'). Riprovo…';tlog('Errore di rete: '+e.type)}});
+  peer.on('disconnected',()=>{if(P!==peer)return;tlog('Server di incontro perso: mi ricollego');setTimeout(()=>{try{if(P===peer&&!P.destroyed&&P.disconnected)P.reconnect()}catch(x){}},1500)});
   peer.on('connection',c=>{if(conn&&conn!==c)try{conn.close()}catch(x){};conn=c;
-    c.on('open',()=>{S.connOpen=true;$('#tNet').textContent='✓ Telefono collegato';beep(990,.12);updatePill()});
+    c.on('open',()=>{if(conn!==c)return;const was=S.lostAt;S.connOpen=true;S.rx=performance.now();S.bg=0;S.lostAt=0;$('#tNet').textContent='✓ Telefono collegato';beep(990,.12);tlog(was?'Telefono ricollegato dopo '+Math.round((performance.now()-was)/1000)+' s':'Telefono collegato');updatePill()});
     c.on('data',onPacket);
-    c.on('iceStateChanged',st=>{if(st==='failed')$('#tNet').textContent='✗ Collegamento diretto non riuscito: metti telefono e tablet sulla stessa Wi‑Fi, oppure collega il tablet all\'hotspot del telefono.';else if(st==='disconnected')$('#tNet').textContent='Segnale del telefono instabile…'});
-    c.on('close',()=>{if(conn===c){S.connOpen=false;S.rtt=null;$('#tNet').textContent='Telefono scollegato: in attesa…';updatePill()}})});
+    c.on('iceStateChanged',st=>{if(conn!==c)return;if(st==='failed'||st==='closed'){tlog('Collegamento diretto caduto ('+st+')');lost(c)}if(st==='failed')$('#tNet').textContent='✗ Collegamento diretto non riuscito: metti telefono e tablet sulla stessa Wi‑Fi, oppure collega il tablet all\'hotspot del telefono.';else if(st==='disconnected')$('#tNet').textContent='Segnale del telefono instabile…'});
+    c.on('close',()=>{if(conn===c){tlog('Collegamento chiuso');lost(c)}})});
 }
+function lost(c){if(conn!==c)return;conn=null;try{c.close()}catch(x){}S.connOpen=false;S.rtt=null;if(!S.lostAt)S.lostAt=performance.now();
+  $('#tNet').textContent=S.bg?'📵 Il telefono è in secondo piano (schermo spento o altra app). Riapri la pagina del sensore: si ricollega da solo.':'Telefono scollegato: si ricollega da solo appena possibile…';updatePill()}
+// controlli ogni secondo: collegamento muto = morto; server di incontro perso = ricollega
+setInterval(()=>{if(!tInit)return;const now=performance.now();
+  if(conn&&S.connOpen&&now-S.rx>6000){tlog(S.bg?'Telefono in secondo piano da troppo: chiudo e attendo':'Nessun segnale dal telefono da 6 s: chiudo e attendo che si ricolleghi');lost(conn)}
+  if(peer&&typeof Peer!=='undefined'){if(peer.destroyed&&!idRetry&&!S.connOpen){tlog('Riavvio lo schermo');startHost()}else if(!peer.destroyed&&peer.disconnected&&(now/1000|0)%5===0)try{peer.reconnect()}catch(x){}}},1000);
+addEventListener('online',()=>{if(!tInit)return;tlog('Rete di nuovo disponibile');try{if(peer&&!peer.destroyed&&peer.disconnected)peer.reconnect()}catch(x){}});
 function drawQR(){const el=$('#qr');if(!/^https?:/.test(location.protocol)){el.innerHTML='';return}
   if(typeof qrcode==='undefined'){setTimeout(drawQR,1000);return}
   try{const u=location.origin+location.pathname+'?s='+CFG.code+(URLP.get('ph')?'&ph='+URLP.get('ph'):'');const q=qrcode(0,'M');q.addData(u);q.make();el.innerHTML=q.createImgTag(4,2,'QR per collegare il telefono')}catch(e){el.innerHTML=''}}
