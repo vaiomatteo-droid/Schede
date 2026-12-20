@@ -346,7 +346,7 @@ class TiltCalc{
     const e1=nrm([ax[0]-p*g0[0],ax[1]-p*g0[1],ax[2]-p*g0[2]]);this.g0=g0;this.e1=e1;this.e2=cross3(g0,e1)}
   raw(u){const c=dot(u,this.g0),D=180/Math.PI;return[Math.atan2(-dot(u,this.e1),c)*D,Math.atan2(-dot(u,this.e2),c)*D]}
   tilt(u){const[x,y]=this.raw(u),c=Math.cos(this.phi),s=Math.sin(this.phi);let X=x*c-y*s,Y=x*s+y*c;if(this.mirror)X=-X;return[X,Y]}
-  setDir(u,target){const[x,y]=this.raw(u);if(Math.hypot(x,y)<2.5)return false;this.phi=target-Math.atan2(y,x);return true}
+  setDir(u,target){const[x,y]=this.raw(u);if(Math.hypot(x,y)<2.5)return false;this.phi=(this.mirror?Math.PI-target:target)-Math.atan2(y,x);return true}
 }
 function startOrientation(cb){
   const h=e=>{if(e.beta==null||e.gamma==null)return;cb(performance.now(),upVec(e.beta,e.gamma),e.beta,e.gamma)};
@@ -923,19 +923,26 @@ function analyze(raw,board,plan){
 /* misure: chiave, nome, unità, decimali, più basso è meglio? */
 const MS=[['z5','Tempo entro ±5°','s',1,false],['z2','Tempo entro ±2,5°','s',1,false],['mabs','Inclinazione media','°',2,true],['rms','Oscillazione (RMS)','°',2,true],['mML','Incl. media dx/sx','°',2,true],['mAP','Incl. media av/ind','°',2,true],['area','Area 95%','°²',1,true],['vel','Velocità media','°/s',2,true],['z10','Tempo entro ±10°','s',1,false]];
 const ML=[['losOk','Bersagli riusciti','/8',0,false],['losT','Tempo medio per arrivare','s',2,true],['losDC','Controllo direzionale','%',0,false],['losMax','Escursione massima media','°',1,false]];
-function sessions(client,cond,board){const by={};
-  getTests().filter(t=>t.client===client&&t.cond===cond&&t.board===board&&!t.fb&&!t.demo&&!t.ex).forEach(t=>{(by[dayKey(t.date)]=by[dayKey(t.date)]||[]).push(t)});
+// si confrontano solo prove uguali: stessa durata (statiche) o stessa ampiezza dei bersagli (dinamico)
+const serie=t=>isLos(t.cond)?t.m.losA:t.durPlan;
+const serieTxt=(cond,k)=>isLos(cond)?'bersagli a '+k+'°':k+' s';
+const validTests=(client,cond,board)=>getTests().filter(t=>t.client===client&&t.cond===cond&&t.board===board&&!t.fb&&!t.demo&&!t.ex);
+const seriesOf=(client,cond,board)=>[...new Set(validTests(client,cond,board).map(serie))].sort((a,b)=>a-b);
+// di una prova statica interrotta valgono solo i tempi in zona: inclinazione, velocità ecc. riguardano i soli secondi eseguiti
+const countsFor=(t,k)=>!t.interrupted||isLos(t.cond)||k==='z2'||k==='z5'||k==='z10';
+function sessions(client,cond,board,ser){const by={};
+  validTests(client,cond,board).filter(t=>serie(t)===ser).forEach(t=>{(by[dayKey(t.date)]=by[dayKey(t.date)]||[]).push(t)});
   return Object.keys(by).sort().map(d=>{const ts=by[d],o={day:d,n:ts.length,tests:ts,plan:ts[0].durPlan};
     const keys=new Set();ts.forEach(t=>Object.keys(t.m).forEach(k=>{if(typeof t.m[k]==='number')keys.add(k)}));
-    keys.forEach(k=>{const v=ts.map(t=>t.m[k]).filter(v=>v!=null&&isFinite(v));o[k]=v.length?v.reduce((a,b)=>a+b,0)/v.length:null});
+    keys.forEach(k=>{const v=ts.filter(t=>countsFor(t,k)).map(t=>t.m[k]).filter(v=>v!=null&&isFinite(v));o[k]=v.length?v.reduce((a,b)=>a+b,0)/v.length:null});
     o.losses=ts.reduce((a,t)=>a+t.losses,0)/ts.length;o.dur=ts.reduce((a,t)=>a+t.durDone,0)/ts.length;return o})}
 function delta(now,prev,lowerBetter=true){if(now==null||prev==null||!prev)return'';const d=(now-prev)/Math.abs(prev)*100,good=lowerBetter?d<0:d>0;return' <span class="'+(Math.abs(d)<1?'':good?'better':'worse')+'">('+(d>0?'+':'')+f(d,0)+'%)</span>'}
 function biasTxt(bx,by,board){const lr=Math.abs(bx)<.3?'centro':(bx>0?'dx ':'sx ')+f(Math.abs(bx),1)+'°';if(board==='basc')return lr;
   const ap=Math.abs(by)<.3?'centro':(by>0?'avanti ':'indietro ')+f(Math.abs(by),1)+'°';return lr+' · '+ap}
 function renderResult(r){
-  const m=r.m,los=isLos(r.cond),ss=sessions(r.client,r.cond,r.board),today=ss.find(s=>s.day===dayKey(r.date)),prev=ss.filter(s=>s.day<dayKey(r.date)).pop();
+  const m=r.m,los=isLos(r.cond),ss=sessions(r.client,r.cond,r.board,serie(r)),today=ss.find(s=>s.day===dayKey(r.date)),prev=ss.filter(s=>s.day<dayKey(r.date)).pop();
   let h='<div class="card"><h3 style="margin-top:0">Risultato · '+esc(r.client)+'</h3><div class="hint">'+CONDS[r.cond]+' · '+(r.board==='basc'?'basculante':'360°')+(r.demo?' · <b>DEMO (esclusa dai confronti)</b>':'')+(r.fb?' · <b>con pallina (esclusa dai confronti)</b>':'')+'</div>';
-  if(r.interrupted)h+='<div class="msg">Interrotta a '+f(r.durDone,1)+' s su '+r.durPlan+' s: il tempo mancante conta come “fuori zona”.</div>';
+  if(r.interrupted)h+='<div class="msg">Interrotta a '+f(r.durDone,1)+' s su '+r.durPlan+' s: il tempo mancante conta come “fuori zona”. Inclinazione, oscillazione e velocità riguardano solo i secondi eseguiti e non entrano nelle medie.</div>';
   if(los){h+='<div class="big3"><div>Riusciti<b>'+m.losOk+'/8</b></div><div>Tempo medio<b>'+f(m.losT,1)+' s</b></div><div>Controllo dir.<b>'+f(m.losDC,0)+'%</b></div></div>';
     h+='<table><tr><th>Direzione</th><th>Tempo s</th><th>Controllo</th><th>Max °</th></tr>'+m.dirs.map(d=>'<tr><td>'+(r.board==='basc'?(d.a===0?'Destra':'Sinistra'):DIRNAME[d.a])+'</td><td>'+(d.ok?f(d.t,1):'<span class="worse">non riuscito</span>')+'</td><td>'+(d.dc!=null?d.dc+'%':'–')+'</td><td>'+f(d.max,1)+'</td></tr>').join('')+'</table>';
     h+='<p class="hint">Bersagli a '+m.losA+'°. Controllo direzionale = quanto il percorso è stato dritto verso il bersaglio (100% = linea retta).</p>'}
@@ -948,6 +955,7 @@ function renderResult(r){
   if(prev&&today)h+='<div class="card"><b>Confronto con il '+dayIt(prev.day)+'</b> <span class="hint">(medie: '+prev.n+' → '+today.n+' prove)</span><div class="kv" style="margin-top:6px">'+
     KEYS.map(([k,d,lb])=>'<span>'+NAME[k]+'</span><span>'+f(prev[k],d)+' → '+f(today[k],d)+delta(today[k],prev[k],lb)+'</span>').join('')+
     '</div><p class="hint">Verde = migliorato. Piccole differenze possono essere normale variabilità: conta la tendenza su più sessioni.</p></div>';
+  else if(today&&validTests(r.client,r.cond,r.board).some(t=>dayKey(t.date)<dayKey(r.date)))h+='<p class="hint">Nessun confronto: le prove precedenti hanno '+(los?'bersagli a un\'ampiezza diversa':'una durata diversa')+'.</p>';
   if(REST)h+='<div class="card" id="restCard"><b>Pausa</b> prima della prova '+(SERIES.k+1)+' di '+SERIES.n+': <b id="restLeft">–</b></div>';
   h+='<div class="row">'+(REST?'<button class="pri" id="rNext">▶ Avvia prova '+(SERIES.k+1)+'/'+SERIES.n+'</button>':'<button class="pri" id="rAgain">↻ Nuova prova</button>')+'<button class="danger" id="rDel">🗑 Elimina questa</button></div>';
   $('#tRes').innerHTML=h;
@@ -996,8 +1004,10 @@ function crHTML(client,o){
   const days=[...new Set(all.filter(t=>t.board===board).map(t=>dayKey(t.date)))].sort();
   const lastDay=days[days.length-1];let refDay=o.cmp==='first'?days[0]:days[days.length-2];if(refDay===lastDay)refDay=null;
   const pick=(ss,d)=>d?ss.find(s=>s.day===d):null;
-  const cards=[],res=[];let plan=30,ntr=3;
-  ['bpOA','bpOC','mdx','msx','mdxOC','msxOC'].forEach(c=>{const ss=sessions(client,c,board),L=pick(ss,lastDay);if(!L)return;const R=pick(ss,refDay);plan=L.plan;ntr=L.n;
+  // per ogni prova si usa la serie (durata o ampiezza) dell'ultima eseguita nell'ultima giornata
+  const lastSer=c=>{const t=validTests(client,c,board).filter(t=>dayKey(t.date)===lastDay).sort((a,b)=>a.date<b.date?-1:1).pop();return t?serie(t):null};
+  const cards=[],res=[],plans=new Set();let ntr=3;
+  ['bpOA','bpOC','mdx','msx','mdxOC','msxOC'].forEach(c=>{const ss=sessions(client,c,board,lastSer(c)),L=pick(ss,lastDay);if(!L)return;const R=pick(ss,refDay);plans.add(L.plan);ntr=L.n;
     const [cl,tx]=verdict(L.z5,R?R.z5:null,L.plan);res.push({c,cl,from:R?R.z5:null,to:L.z5,d:R?L.z5-R.z5:0});
     let h='<div class="crc"><div class="hd"><b>'+PLAIN[c]+'</b><span class="tag '+cl+'">'+tx+'</span></div>';
     if(R)h+=bar(dayIt(R.day).slice(0,5),R.z5,L.plan,false,sec(R.z5)+' s <span>/ '+L.plan+'</span>');
@@ -1006,7 +1016,7 @@ function crHTML(client,o){
     if(la>0||(ra&&ra>0))h+='<div class="note">Appoggi a terra o alle sbarre, in media per prova: '+(R?f(ra,1).replace(',0','')+' → ':'')+f(la,1).replace(',0','')+'</div>';
     cards.push(h+'</div>')});
   // spostamenti del peso
-  const ls=sessions(client,'los',board),LL=pick(ls,lastDay),LR=pick(ls,refDay);
+  const ls=sessions(client,'los',board,lastSer('los')),LL=pick(ls,lastDay),LR=pick(ls,refDay);
   if(LL){const [cl,tx]=LR?verdict(LL.losOk*4,LR.losOk*4,32):['st','Punto di partenza'];
     let v2=cl;if(LR&&cl==='eq'&&LL.losT<LR.losT*.85)v2='up';const tx2=v2==='up'?'Migliorato':tx;
     res.push({c:'los',cl:v2,from:LR?LR.losOk:null,to:LL.losOk,d:LR?(LL.losOk-LR.losOk)*4:0});
@@ -1017,10 +1027,10 @@ function crHTML(client,o){
     cards.push(h+'</div>')}
   // destra e sinistra
   let side='',sideTxt=null;
-  [['mdx','msx','a occhi aperti'],['mdxOC','msxOC','a occhi chiusi']].forEach(([d,s2,lab])=>{const D=pick(sessions(client,d,board),lastDay),S2=pick(sessions(client,s2,board),lastDay);if(!D||!S2)return;
+  [['mdx','msx','a occhi aperti'],['mdxOC','msxOC','a occhi chiusi']].forEach(([d,s2,lab])=>{const k=lastSer(d),D=pick(sessions(client,d,board,k),lastDay),S2=pick(sessions(client,s2,board,k),lastDay);if(!D||!S2)return;
     const m=(D.z5+S2.z5)/2,ai=m?(D.z5-S2.z5)/m*100:0,weak=ai>0?'sinistro':'destro';
     let t=Math.abs(ai)<10?'I due piedi sono equilibrati.':'Il piede '+weak+' è meno stabile dell\'altro.';
-    const Dr=pick(sessions(client,d,board),refDay),Sr=pick(sessions(client,s2,board),refDay);
+    const Dr=pick(sessions(client,d,board,k),refDay),Sr=pick(sessions(client,s2,board,k),refDay);
     if(Dr&&Sr&&Math.abs(ai)>=10){const mr=(Dr.z5+Sr.z5)/2,ar=mr?(Dr.z5-Sr.z5)/mr*100:0;if(Math.abs(ai)<Math.abs(ar)-5)t+=' La differenza si è ridotta.';else if(Math.abs(ai)>Math.abs(ar)+5)t+=' La differenza è aumentata.'}
     if(!sideTxt)sideTxt=t;
     side+='<div class="crc"><div class="hd"><b>Destro e sinistro · '+lab+'</b><span class="tag '+(Math.abs(ai)<10?'up':'dn')+'">'+(Math.abs(ai)<10?'Equilibrati':'Differenza')+'</span></div>'+
@@ -1028,8 +1038,8 @@ function crHTML(client,o){
   // sintesi
   const sum=[];
   if(!refDay)sum.push('Questa è la tua prima valutazione: i valori di oggi sono il punto di partenza per i prossimi confronti.');
-  else{const up=res.filter(r=>r.cl==='up'),dn=res.filter(r=>r.cl==='dn');
-    sum.push(up.length===res.length?'Rispetto al '+dayIt(refDay)+' i tuoi risultati sono migliorati in tutte le prove.':'Rispetto al '+dayIt(refDay)+' i tuoi risultati sono migliorati in '+up.length+' prove su '+res.length+'.');
+  else{const cmp=res.filter(r=>r.from!=null),up=cmp.filter(r=>r.cl==='up'),dn=cmp.filter(r=>r.cl==='dn');
+    sum.push(!cmp.length?'Le prove di questa valutazione sono diverse da quelle del '+dayIt(refDay)+': i valori di oggi sono un nuovo punto di partenza.':up.length===cmp.length?'Rispetto al '+dayIt(refDay)+' i tuoi risultati sono migliorati in tutte le prove.':'Rispetto al '+dayIt(refDay)+' i tuoi risultati sono migliorati in '+up.length+' prove su '+cmp.length+'.');
     const best=up.filter(r=>r.c!=='los').sort((a,b)=>b.d-a.d)[0];if(best)sum.push('Il progresso più grande: '+SHORTN[best.c]+', da '+sec(best.from)+' a '+sec(best.to)+' secondi in equilibrio.');
     if(dn.length)sum.push('Da riprendere: '+dn.map(r=>SHORTN[r.c]).join(', ')+'.')}
   if(sideTxt)sum.push(sideTxt);
@@ -1037,7 +1047,7 @@ function crHTML(client,o){
   const gym=esc(CFG.gym||'Chinesibis'),au=esc(CFG.auth||'Matteo');
   return'<div class="crs"><div class="crh"><div class="crlogo">'+gym.toUpperCase()+'<small>PALESTRA</small></div><div class="crt"><h1>Valutazione dell\'equilibrio</h1><div><b>'+esc(o.name||client)+'</b></div><div>'+(refDay?'Valutazioni del '+dayIt(refDay)+' e del '+dayIt(lastDay):'Valutazione del '+dayIt(lastDay))+' · tavoletta '+(board==='basc'?'basculante':'360°')+'</div></div></div>'+
     '<div class="crsum"><b class="t">In sintesi</b><ul>'+sum.map(x=>'<li>'+x+'</li>').join('')+'</ul></div>'+
-    '<h2>Tempo in equilibrio su '+plan+' secondi</h2><div class="crg">'+cards.join('')+side+'</div>'+
+    '<h2>Tempo in equilibrio'+(plans.size===1?' su '+[...plans][0]+' secondi':'')+'</h2><div class="crg">'+cards.join('')+side+'</div>'+
     box('Il commento del tuo trainer',o.com)+box('Prossimi obiettivi',o.obj)+
     '<div class="crf"><div><b>Come funziona il test.</b> Sali su una tavoletta propriocettiva e cerchi di tenerla in piano guardando un punto fisso. Un sensore misura per quanti secondi la tavoletta resta quasi in piano (entro 5°): più è alto, meglio è. Ogni valore è la media di '+ntr+' prove. È uno strumento per seguire i tuoi progressi nel tempo, non un esame medico.</div><div class="sig">'+au+'<br>'+gym+'</div></div></div>'}
 function crLoad(){try{return JSON.parse(localStorage.getItem(LS_CR)||'{}')}catch(e){return{}}}
@@ -1066,17 +1076,18 @@ function renderHistory(){
   const tests=getTests().filter(t=>t.client===hClient);
   h+='<h2 style="margin-top:14px">'+esc(hClient)+' <span class="hint">· riepilogo al '+new Date().toLocaleDateString('it-IT')+'</span></h2><div class="histgrid">';
   const boards=[...new Set(tests.map(t=>t.board))];
-  boards.forEach(bd=>Object.keys(CONDS).forEach(cond=>{const ss=sessions(hClient,cond,bd);if(!ss.length)return;const los=isLos(cond);
-    h+='<div class="card"><h3 style="margin-top:0">'+CONDS[cond]+' <span class="hint">· '+(bd==='basc'?'basculante':'360°')+'</span></h3>';
+  boards.forEach(bd=>Object.keys(CONDS).forEach(cond=>seriesOf(hClient,cond,bd).forEach(k=>{const ss=sessions(hClient,cond,bd,k);if(!ss.length)return;const los=isLos(cond),cut=!los&&ss.some(s=>s.tests.some(t=>t.interrupted));
+    h+='<div class="card"><h3 style="margin-top:0">'+CONDS[cond]+' <span class="hint">· '+serieTxt(cond,k)+' · '+(bd==='basc'?'basculante':'360°')+'</span></h3>';
     if(los){h+=spark(ss,'losT','tempo medio s (più basso = meglio)')+'<table><tr><th>Data</th><th>Prove</th><th>Riusciti</th><th>Tempo s</th><th>Controllo %</th><th>Max °</th></tr>'+
       ss.map((s,i)=>{const p=ss[i-1];return'<tr><td>'+dayIt(s.day)+'</td><td>'+s.n+'</td><td>'+f(s.losOk,1)+'/8</td><td>'+f(s.losT,2)+(p?delta(s.losT,p.losT):'')+'</td><td>'+f(s.losDC,0)+(p?delta(s.losDC,p.losDC,false):'')+'</td><td>'+f(s.losMax,1)+'</td></tr>'}).join('')+'</table>'}
     else{h+=spark(ss,'mabs','inclinazione media ° (più bassa = meglio)')+'<table><tr><th>Data</th><th>Prove</th><th>Durata</th><th>Appoggi</th><th>±5° s</th><th>±2,5° s</th><th>Incl. °</th><th>RMS °</th><th>Vel °/s</th></tr>'+
       ss.map((s,i)=>{const p=ss[i-1];return'<tr><td>'+dayIt(s.day)+'</td><td>'+s.n+'</td><td>'+f(s.dur,0)+(s.dur<s.plan-.5?'/'+s.plan:'')+'</td><td>'+f(s.losses,1)+'</td><td>'+f(s.z5,1)+(p?delta(s.z5,p.z5,false):'')+'</td><td>'+f(s.z2,1)+'</td><td>'+f(s.mabs,2)+(p?delta(s.mabs,p.mabs):'')+'</td><td>'+f(s.rms,2)+'</td><td>'+f(s.vel,2)+'</td></tr>'}).join('')+'</table>'}
-    h+='</div>'}));
-  boards.forEach(bd=>[['mdx','msx','occhi aperti'],['mdxOC','msxOC','occhi chiusi']].forEach(([d,s,lab])=>{const D=sessions(hClient,d,bd),Sx=sessions(hClient,s,bd),days=D.map(x=>x.day).filter(k=>Sx.some(y=>y.day===k));if(!days.length)return;
-    h+='<div class="card"><h3 style="margin-top:0">Destro vs sinistro <span class="hint">· monopodalico '+lab+' · '+(bd==='basc'?'basculante':'360°')+'</span></h3><table><tr><th>Data</th><th>Incl. dx</th><th>Incl. sx</th><th>±5° dx/sx</th><th>Durata dx/sx</th><th>Differenza</th></tr>'+
-      days.map(k=>{const a=D.find(x=>x.day===k),b=Sx.find(x=>x.day===k),ai=(a.mabs-b.mabs)/((a.mabs+b.mabs)/2)*100;return'<tr><td>'+dayIt(k)+'</td><td>'+f(a.mabs,2)+'</td><td>'+f(b.mabs,2)+'</td><td>'+f(a.z5,0)+' / '+f(b.z5,0)+'</td><td>'+f(a.dur,0)+' / '+f(b.dur,0)+'</td><td>'+(Math.abs(ai)<10?'≈ simmetrico':(ai>0?'dx meno stabile ':'sx meno stabile ')+f(Math.abs(ai),0)+'%')+'</td></tr>'}).join('')+
-      '</table><p class="hint">Differenza = scarto di inclinazione media tra i due lati rispetto alla loro media. Sotto il 10% la considero simmetria.</p></div>'}));
+    if(cut)h+='<p class="hint">Ci sono prove interrotte: contano nei tempi in zona, non in inclinazione, RMS e velocità.</p>';
+    h+='</div>'})));
+  boards.forEach(bd=>[['mdx','msx','occhi aperti'],['mdxOC','msxOC','occhi chiusi']].forEach(([d,s,lab])=>seriesOf(hClient,d,bd).forEach(ser=>{const D=sessions(hClient,d,bd,ser),Sx=sessions(hClient,s,bd,ser),days=D.map(x=>x.day).filter(k=>Sx.some(y=>y.day===k));if(!days.length)return;
+    h+='<div class="card"><h3 style="margin-top:0">Destro vs sinistro <span class="hint">· monopodalico '+lab+' · '+serieTxt(d,ser)+' · '+(bd==='basc'?'basculante':'360°')+'</span></h3><table><tr><th>Data</th><th>Incl. dx</th><th>Incl. sx</th><th>±5° dx/sx</th><th>Durata dx/sx</th><th>Differenza</th></tr>'+
+      days.map(k=>{const a=D.find(x=>x.day===k),b=Sx.find(x=>x.day===k),cut=[...a.tests,...b.tests].some(t=>t.interrupted),mz=(a.z5+b.z5)/2,ai=cut?(mz?(b.z5-a.z5)/mz*100:0):(a.mabs-b.mabs)/((a.mabs+b.mabs)/2)*100;return'<tr><td>'+dayIt(k)+'</td><td>'+f(a.mabs,2)+'</td><td>'+f(b.mabs,2)+'</td><td>'+f(a.z5,0)+' / '+f(b.z5,0)+'</td><td>'+f(a.dur,0)+' / '+f(b.dur,0)+'</td><td>'+(Math.abs(ai)<10?'≈ simmetrico':(ai>0?'dx meno stabile ':'sx meno stabile ')+f(Math.abs(ai),0)+'%')+(cut?' *':'')+'</td></tr>'}).join('')+
+      '</table><p class="hint">Differenza = scarto di inclinazione media tra i due lati rispetto alla loro media. Sotto il 10% la considero simmetria. Con * c\'è almeno una prova interrotta: lo scarto è calcolato sul tempo entro ±5°.</p></div>'})));
   h+='</div><div class="card noprint" style="margin-top:12px"><h3 style="margin-top:0">Tutte le prove</h3><p class="hint">Con 🚫 escludi una prova anomala dalle medie, per esempio una distrazione o un\'esecuzione sbagliata. La prova resta salvata.</p><table><tr><th>Data</th><th>Prova</th><th>Durata</th><th>Principale</th><th>Appoggi</th><th></th></tr>'+
     tests.slice().reverse().map(t=>'<tr class="'+(t.ex?'ex':'')+'"><td>'+new Date(t.date).toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'})+(t.demo?' (demo)':'')+'</td><td>'+CONDS[t.cond]+(t.fb?' (con pallina)':'')+'</td><td>'+f(t.durDone,1)+(isLos(t.cond)?'':'/'+t.durPlan)+'</td><td>'+(isLos(t.cond)?t.m.losOk+'/8 · '+f(t.m.losT,1)+' s':'±5° '+f(t.m.z5,1)+' s · '+f(t.m.mabs,2)+'°')+'</td><td>'+t.losses+'</td><td style="white-space:nowrap"><button class="sm" data-show="'+t.id+'" title="Vedi">👁</button> <button class="sm" data-ex="'+t.id+'" title="Escludi/includi">'+(t.ex?'↩':'🚫')+'</button> <button class="sm danger" data-del="'+t.id+'" title="Elimina">🗑</button></td></tr>').join('')+'</table></div>';
   h+='<p class="hint">Misure ricavate dall\'inclinazione della tavoletta (sensore del telefono): strumento non validato. Utile per confrontare la stessa persona nel tempo, sempre con la stessa tavoletta e lo stesso protocollo.</p>';
@@ -1096,10 +1107,28 @@ function bindHist(){
       rows.push([t.client,d.toLocaleDateString('it-IT'),d.toLocaleTimeString('it-IT'),CONDS[t.cond],t.board==='basc'?'basculante':'360',t.durPlan,n(t.durDone,1),sn(t.interrupted),t.losses,sn(t.fb),sn(t.ex),sn(t.demo),m.hz??'',
         n(m.z5,1),n(m.z2,1),n(m.z10,1),n(m.mabs),n(m.mML),n(m.mAP),n(m.rms),n(m.sdx),n(m.sdy),n(m.bx),n(m.by),n(m.area),n(m.vel),n(m.maxA),m.losA??'',m.losOk??'',n(m.losT,2),n(m.losDC,0),n(m.losMax,1)])});
     download('test_equilibrio_'+dayKey(new Date().toISOString())+'.csv','﻿'+rows.map(r=>r.map(c=>/[;"\n]/.test(String(c))?'"'+String(c).replace(/"/g,'""')+'"':c).join(';')).join('\n'),'text/csv')};
-  $('#hBak').onclick=()=>{download('backup_tavoletta_'+dayKey(new Date().toISOString())+'.json',JSON.stringify({v:2,tests:getTests(),best:load(LS_BEST,{}),cfg:CFG}),'application/json');localStorage.setItem(LS_BAK,String(Date.now()));setTimeout(renderHistory,300)};
+  $('#hBak').onclick=()=>{download('backup_tavoletta_'+dayKey(new Date().toISOString())+'.json',JSON.stringify({v:3,tests:getTests(),best:load(LS_BEST,{}),cfg:CFG,cr:crLoad()}),'application/json');localStorage.setItem(LS_BAK,String(Date.now()));setTimeout(renderHistory,300)};
   $('#hImp').onclick=()=>$('#hFile').click();
-  $('#hFile').onchange=e=>{const fl=e.target.files[0];if(!fl)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result),ids=new Set(getTests().map(t=>t.id));const add=(d.tests||[]).filter(t=>t&&t.id&&!ids.has(t.id));add.forEach(addTest);DB.all.sort((a,b)=>a.date<b.date?-1:1);if(d.best)store(LS_BEST,Object.assign(load(LS_BEST,{}),d.best));notify('Importate '+add.length+' prove.');renderHistory()}catch(x){notify('File non valido.')}};rd.readAsText(fl)};
+  $('#hFile').onchange=e=>{const fl=e.target.files[0];if(!fl)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result),ids=new Set(getTests().map(t=>t.id));const add=(d.tests||[]).filter(t=>t&&t.id&&!ids.has(t.id));add.forEach(addTest);DB.all.sort((a,b)=>a.date<b.date?-1:1);const nc=restoreExtra(d),msg='Importate '+add.length+' prove'+(nc?' e i dati della scheda di '+nc+(nc===1?' cliente':' clienti'):'')+'.';renderHistory();if(d.cfg)ask(msg+'\n\nVuoi ripristinare anche le impostazioni del backup? Sostituiscono quelle attuali: tipo di tavoletta, sensibilità, taratura, palestra e firma.').then(ok=>{if(ok){restoreCfg(d.cfg);notify('Impostazioni ripristinate.')}});else notify(msg)}catch(x){notify('File non valido.')}};rd.readAsText(fl)};
 }
+// record: resta il migliore. Schede cliente: si riempiono solo i campi vuoti, senza toccare quanto già scritto qui
+function restoreExtra(d){
+  if(d.best){const B=load(LS_BEST,{});Object.entries(d.best).forEach(([k,v])=>{if(typeof v==='number'&&(B[k]==null||v>B[k]))B[k]=v});store(LS_BEST,B)}
+  let n=0;if(d.cr&&typeof d.cr==='object'){const all=crLoad();Object.entries(d.cr).forEach(([c,v])=>{if(!v)return;const cur=all[c]||{};let ch=false;
+      ['name','com','obj'].forEach(k=>{if(typeof v[k]==='string'&&v[k]&&(!cur[k]||(k==='name'&&cur[k]===c&&v[k]!==c))){cur[k]=v[k];ch=true}});if(ch){all[c]=cur;n++}});
+    if(n&&!store(LS_CR,all))throw new Error('memoria piena')}
+  return n}
+// il codice di collegamento resta quello di questo tablet
+function restoreCfg(c){
+  if(c.board==='360'||c.board==='basc')CFG.board=c.board;
+  if(c.fs>=3&&c.fs<=20)CFG.fs=+c.fs;
+  if(typeof c.mirror==='boolean')CFG.mirror=c.mirror;
+  if(Array.isArray(c.ref)&&c.ref.length===3&&c.ref.every(Number.isFinite)&&Math.hypot(...c.ref)>.5)CFG.ref=c.ref;
+  if(Number.isFinite(c.phi))CFG.phi=c.phi;
+  ['gym','auth'].forEach(k=>{if(typeof c[k]==='string')CFG[k]=c[k]});
+  saveCfg();calc.setRef(CFG.ref);calc.phi=CFG.phi;calc.mirror=CFG.mirror;
+  $('#cMirror').checked=CFG.mirror;$('#cFs').value=CFG.fs;$('#cFsV').textContent=CFG.fs;$$('#cBoard button').forEach(b=>b.classList.toggle('on',b.dataset.v===CFG.board));
+  calState();renderBest();syncTestForm()}
 function download(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 
 /* ====================== AVVIO ====================== */
