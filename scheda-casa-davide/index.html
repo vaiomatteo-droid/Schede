@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheda casa Davide</title>
+<meta name="claude:search" content="Scheda di allenamento da fare a casa per mantenere la forza delle gambe, con cinque esercizi a corpo libero. Ogni esercizio ha un'illustrazione con posizione iniziale e finale, serie, ripetizioni, pausa e un link a un video. Pagina da telefono in una colonna, nello stile delle schede della palestra.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: una colonna da telefono; ogni esercizio è una card con immagine 3:2, dati, nota e video. */
+:root{
+  --bg:#eef2f3; --surface:#ffffff; --ink:#16233b; --muted:#5b6b7d;
+  --accent:#1f7a8a; --accent-ink:#ffffff; --line:#d3dde2; --slot:#e3ecef;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"Barlow",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1722; --surface:#182434; --ink:#e8eef3; --muted:#9db0c0;
+    --accent:#4fb6c6; --accent-ink:#0b1a22; --line:#2a3a4e; --slot:#1f2e41;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1722; --surface:#182434; --ink:#e8eef3; --muted:#9db0c0;
+  --accent:#4fb6c6; --accent-ink:#0b1a22; --line:#2a3a4e; --slot:#1f2e41;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px 48px}
+header{padding:20px 0 12px}
+h1{font-family:var(--display);font-weight:700;font-size:34px;line-height:1.05;margin:0;text-transform:uppercase;letter-spacing:.01em;text-wrap:balance}
+.lead{margin:6px 0 0;color:var(--muted);font-size:15px}
+.panel{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+h2{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:.06em;text-transform:uppercase;
+  margin:14px 0 0;padding-bottom:6px;border-bottom:2px solid var(--ink);display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+h2 small{font-family:var(--body);font-weight:500;font-size:13px;letter-spacing:0;text-transform:none;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.slot{aspect-ratio:3/2;background:var(--slot);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  color:var(--muted);font-size:13px;border-bottom:1px dashed var(--line)}
+.slot img{width:100%;height:100%;object-fit:contain;background:#fff}
+.body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px}
+h3{font-family:var(--display);font-weight:700;font-size:24px;line-height:1.1;margin:0;text-wrap:balance}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0}
+.stats div{background:var(--bg);border-radius:8px;padding:6px 4px;text-align:center}
+.stats dt{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.stats dd{margin:0;font-family:var(--display);font-weight:700;font-size:21px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.note{margin:0;font-size:15px}
+.video{align-self:flex-start;display:inline-block;padding:8px 14px;border-radius:8px;background:var(--accent);color:var(--accent-ink);
+  font-weight:600;font-size:15px;text-decoration:none}
+.video:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+footer{margin-top:24px;color:var(--muted);font-size:13px}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Scheda casa Davide</h1>
+    <p class="lead">Da fare 2-3 volte a settimana, a corpo libero, con un muro e un tappetino. Esegui gli esercizi nell'ordine in cui sono scritti. Se senti dolore, fermati e avvisa Matteo.</p>
+  </header>
+  <main id="panels"></main>
+  <footer>Chinesibis · Matteo. "3+3" significa 3 serie per lato. Il pulsante video apre una ricerca su YouTube con il nome dell'esercizio.</footer>
+</div>
+<script>
+{
+var ITEMS=[
+  {en:"Wall sit",sets:"3",reps:"1'",rest:"45-60\"",q:"wall+sit",img:1},
+  {en:"Single-leg glute bridge",sets:"3+3",reps:"10+10\"",rest:"45-60\"",q:"single+leg+glute+bridge",img:2},
+  {en:"Standing calf raise",sets:"3",reps:"15",rest:"45-60\"",q:"standing+calf+raise",img:3},
+  {en:"Front plank",sets:"3",reps:"1'",rest:"45-60\"",q:"front+plank",img:4},
+  {en:"Knee side plank",sets:"2+2",reps:"1'",rest:"45-60\"",q:"knee+side+plank",img:5}
+];
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function pad(n){return (n<10?"0":"")+n}
+var h='<section class="panel">';
+  ITEMS.forEach(function(x){
+    h+='<article class="card"><div class="slot"><img src="img/'+pad(x.img)+'.webp" alt="'+esc(x.en)+': posizione iniziale e finale" loading="lazy" width="900" height="600"></div><div class="body">'
+      +'<h3>'+esc(x.en)+'</h3>'
+      +'<dl class="stats"><div><dt>Serie</dt><dd>'+esc(x.sets)+'</dd></div><div><dt>Ripetizioni</dt><dd>'+esc(x.reps)+'</dd></div><div><dt>Pausa</dt><dd>'+esc(x.rest)+'</dd></div></dl>'
+      +'<a class="video" href="https://www.youtube.com/results?search_query='+x.q+'" target="_blank" rel="noopener">Guarda il video</a>'
+      +'</div></article>';
+  });
+document.getElementById("panels").innerHTML=h+'</section>';
+}
+</script>
+</body>
+</html>
